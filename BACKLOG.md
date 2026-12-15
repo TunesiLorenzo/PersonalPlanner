@@ -5,7 +5,7 @@ Parked on purpose. Add ideas here instead of building them.
 ## Explicitly out of v1
 - Calendar sync (Google Calendar / university calendar)
 - Notifications beyond basic ntfy reminders (smart nudges, escalation, snooze)
-- Statistics dashboards (habit charts, completion rates, sleep drift graph)
+- ~~Statistics dashboards~~ → pulled into v1 as the Progress tab (step 2b). Still parked: sleep-drift graph (needs actual wake times), export of charts
 - Pomodoro / focus timer
 - Research-specific features: paper deadlines, experiment logs, writing tracker (word counts)
 
@@ -16,7 +16,8 @@ Parked on purpose. Add ideas here instead of building them.
 - Undo for delete / move (toast with "Undo")
 - Archive view for done tasks; purge old tombstones from the synced file
 - Drag to reorder categories, habits (currently ↑/↓ buttons)
-- Habit history calendar per habit (part of streaks in step 5, but a full calendar is backlog)
+- Year-long habit calendar (current heatmap covers up to 90 days)
+- Log actual wake-up time (not just on time / missed) to chart sleep drift
 - Sync: send/receive only changes since the last sync (today the full document comes back each time; fine for years of data, but not forever)
 - Sync: show a "conflict" note when the same record was edited on two devices
 - Share-target: "Share → Planner" from other apps on Android to capture into the inbox

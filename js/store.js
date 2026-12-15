@@ -3,7 +3,7 @@
 // deletes are tombstones (`deleted: true`). Merging two documents keeps the
 // newer version of each record, so phone and PC converge.
 
-export const SCHEMA = 2;
+export const SCHEMA = 3;
 export const COLLECTIONS = ['templates', 'days', 'tasks', 'recurring', 'habits', 'habitLog', 'weeks'];
 const KEY = 'planner.v1.doc';
 const DIRTY_KEY = 'planner.v1.dirty';
@@ -20,12 +20,12 @@ export function defaultDoc() {
       dayStartsAt: '04:00',
       defaultDayType: 'home',
       categories: [
-        { id: 'work', name: 'Work', color: '#7aa7d9', subs: [
+        { id: 'work', name: 'Work', color: '#338ced', subs: [
           { id: 'research', name: 'Research' }, { id: 'writing', name: 'Writing' },
           { id: 'teaching', name: 'Teaching' }, { id: 'admin', name: 'Admin' }] },
-        { id: 'hobby', name: 'Hobby', color: '#d98fa6', subs: [{ id: 'cosplay', name: 'Cosplay' }] },
-        { id: 'chore', name: 'Chore', color: '#d3a964', subs: [{ id: 'home', name: 'Home' }, { id: 'errands', name: 'Errands' }] },
-        { id: 'personal', name: 'Personal', color: '#b59ad9', subs: [{ id: 'health', name: 'Health' }, { id: 'money', name: 'Money' }] },
+        { id: 'hobby', name: 'Hobby', color: '#e24d8b', subs: [{ id: 'cosplay', name: 'Cosplay' }] },
+        { id: 'chore', name: 'Chore', color: '#d28e05', subs: [{ id: 'home', name: 'Home' }, { id: 'errands', name: 'Errands' }] },
+        { id: 'personal', name: 'Personal', color: '#9887ef', subs: [{ id: 'health', name: 'Health' }, { id: 'money', name: 'Money' }] },
       ],
     }),
     templates: {
@@ -89,6 +89,12 @@ function migrate(saved) {
     for (const id of ['move', 'wake', 'phone', 'top3']) if (saved.habits?.[id]?.updatedAt === 0) delete saved.habits[id];
     saved.schema = 2;
   }
+  // v2 pastel category colours -> the validated chart palette. Runs every time (idempotent),
+  // so a device still on an old version can't sync the old colours back in.
+  const map = { '#7aa7d9': '#338ced', '#82b8a5': '#00a888', '#d3a964': '#d28e05', '#d98fa6': '#e24d8b', '#b59ad9': '#9887ef',
+    '#d07a70': '#eb6263', '#8fc3d9': '#338ced', '#a9b97a': '#0aac23', '#c9a27e': '#e76624' };
+  for (const c of saved.settings?.categories || []) if (map[c.color]) c.color = map[c.color];
+  if (saved.schema < 3) saved.schema = 3;
   return saved;
 }
 

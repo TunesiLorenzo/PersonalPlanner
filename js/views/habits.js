@@ -32,7 +32,7 @@ function avoidStats(id) {
   };
 }
 
-export function HabitsView() {
+export function HabitsView({ embedded = false }) {
   const all = allHabits();
   const build = all.filter((h) => h.kind !== 'avoid' && !h.archived);
   const avoid = all.filter((h) => h.kind === 'avoid' && !h.archived);
@@ -42,7 +42,7 @@ export function HabitsView() {
   const edit = (id, kind) => showSheet(html`<${HabitEditor} id=${id} kind=${kind} />`);
 
   return html`
-    <header class="page-head"><div><div class="eyebrow">Habits</div><h1>Routine & habits</h1></div></header>
+    ${!embedded && html`<header class="page-head"><div><div class="eyebrow">Habits</div><h1>Routine & habits</h1></div></header>`}
 
     <section class="card">
       <div class="card-head"><h2>Routine</h2><span class="muted small">things to do</span></div>

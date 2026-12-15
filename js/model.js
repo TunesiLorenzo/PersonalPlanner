@@ -17,7 +17,9 @@ export const nextMonday = (from = today()) => addDays(from, ((8 - weekday(from))
 
 // ---------- Categories ----------
 
-export const PALETTE = ['#7aa7d9', '#82b8a5', '#d3a964', '#d98fa6', '#b59ad9', '#d07a70', '#8fc3d9', '#a9b97a', '#c9a27e'];
+// Validated categorical palette (dataviz checker, dark surface #171b20): lightness band, chroma,
+// colour-blind separation of neighbours and 3:1 contrast all pass. Order matters - keep it.
+export const PALETTE = ['#338ced', '#e76624', '#00a888', '#d28e05', '#e24d8b', '#0aac23', '#9887ef', '#eb6263'];
 export const categories = () => getDoc().settings.categories || [];
 export const findCat = (id) => categories().find((c) => c.id === id) || null;
 export const findSub = (cat, subId) => cat?.subs?.find((s) => s.id === subId) || null;

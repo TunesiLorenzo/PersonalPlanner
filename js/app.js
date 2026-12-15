@@ -5,17 +5,24 @@ import { uiSubscribe, currentSheet, currentToast, showSheet, closeSheet, primeKe
 import { TodayView } from './views/today.js';
 import { InboxView } from './views/inbox.js';
 import { WeekView } from './views/week.js';
-import { HabitsView } from './views/habits.js';
+import { ProgressShell } from './views/progress.js';
+import { hideTip } from './charts.js';
 import { SettingsView } from './views/settings.js';
 import { startSync, syncSubscribe } from './sync.js';
 
+const Progress = () => html`<${ProgressShell} route=${route()} />`;
+
+// tab: which bottom-bar tab lights up for the route.
 const ROUTES = {
   today: { label: 'Today', icon: '◐', view: TodayView },
   inbox: { label: 'Inbox', icon: '▤', view: InboxView },
   week: { label: 'Week', icon: '▦', view: WeekView },
-  habits: { label: 'Habits', icon: '◎', view: HabitsView },
+  progress: { label: 'Progress', icon: '◔', view: Progress },
+  log: { view: Progress, tab: 'progress' },
+  habits: { view: Progress, tab: 'progress' },
   more: { label: 'More', icon: '⋯', view: SettingsView },
 };
+const TABS = Object.entries(ROUTES).filter(([, x]) => x.label);
 
 const route = () => { const r = location.hash.replace(/^#\/?/, ''); return ROUTES[r] ? r : 'today'; };
 
@@ -29,7 +36,7 @@ function App() {
   useEffect(() => {
     const rerender = () => force((x) => x + 1);
     const unsubs = [subscribe(rerender), uiSubscribe(rerender), syncSubscribe(rerender)];
-    const onHash = () => { closeSheet(); rerender(); window.scrollTo(0, 0); };
+    const onHash = () => { closeSheet(); hideTip(); rerender(); window.scrollTo(0, 0); };
     window.addEventListener('hashchange', onHash);
     document.addEventListener('visibilitychange', rerender);
     const tick = setInterval(rerender, 60 * 1000); // keeps "now" and the date fresh
@@ -53,18 +60,19 @@ function App() {
 
   const r = route();
   const View = ROUTES[r].view;
+  const tab = ROUTES[r].tab || r;
   const inboxCount = tasksWhen('inbox').length;
   const sheet = currentSheet();
   const toast = currentToast();
 
   return html`
-    <main class="page">
+    <main class="page" key=${r}>
       <${View} />
     </main>
     <button class="fab" aria-label="Add task (n)" title="Add task (n)" onClick=${openQuickAdd}>+</button>
     <nav class="tabbar">
-      ${Object.entries(ROUTES).map(([key, x]) => html`
-        <a href=${'#/' + key} class="tab ${r === key ? 'on' : ''}" aria-current=${r === key ? 'page' : null}>
+      ${TABS.map(([key, x]) => html`
+        <a href=${'#/' + key} class="tab ${tab === key ? 'on' : ''}" aria-current=${tab === key ? 'page' : null}>
           <span class="tab-icon">${x.icon}</span>
           <span class="tab-label">${x.label}</span>
           ${key === 'inbox' && inboxCount > 0 && html`<span class="badge">${inboxCount}</span>`}

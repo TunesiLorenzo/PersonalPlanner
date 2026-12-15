@@ -6,6 +6,39 @@ import {
   categories, catOf, findCat, deadlineState, postpone,
 } from './model.js';
 import { shortDate, isDate } from './dates.js';
+import { burst, haptic } from './fx.js';
+import { dayProgress } from './stats.js';
+import { dayInfo } from './model.js';
+
+// ---------- feedback after completing something ----------
+let lastFull = null;
+// el: the element the burst starts from; msg: optional toast; quiet: no particles (e.g. a slip).
+export function celebrate(el, msg, quiet = false) {
+  haptic();
+  const p = dayProgress();
+  const key = `${p.done}/${p.total}`;
+  if (!quiet && p.total && p.done === p.total && lastFull !== key) {
+    lastFull = key;
+    burst(null, true);
+    showToast('Everything on today\'s list is done. Well played.');
+    return;
+  }
+  if (!quiet) burst(el, Boolean(msg));
+  if (msg) showToast(msg);
+}
+
+function onCheckTask(e, t) {
+  const el = e.currentTarget;
+  const wasDone = t.done;
+  toggleDone(t);
+  if (wasDone) return;
+  const info = dayInfo(today());
+  const top = info.top3.map((id) => get('tasks', id)).filter(Boolean);
+  let msg = null;
+  if (top.length === 3 && top.every((x) => x.done)) msg = 'Top 3 done!';
+  else if (info.mustDo === t.id) msg = 'Must-do done — today already counts.';
+  celebrate(el, msg);
+}
 
 // ---------- tiny UI state bus ----------
 let sheet = null;
@@ -55,7 +88,7 @@ export function Segmented({ options, value, onChange, clearable = false, small =
       ${options.map((o) => html`
         <button type="button" class="seg-btn ${value === o.v ? 'on ' + (o.cls || '') : ''}"
           aria-pressed=${value === o.v}
-          onClick=${() => onChange(value === o.v && clearable ? null : o.v)}>${o.label}</button>`)}
+          onClick=${(e) => onChange(value === o.v && clearable ? null : o.v, e)}>${o.label}</button>`)}
     </div>`;
 }
 
@@ -117,7 +150,7 @@ export function TaskRow({ t, children, highlight = false, showWhen = false }) {
   const { color } = catOf(t);
   return html`
     <li class="task ${t.done ? 'done' : ''} ${highlight ? 'must' : ''}" style=${{ '--c': color || 'transparent' }}>
-      <button class="check" aria-label=${t.done ? 'Mark not done' : 'Mark done'} onClick=${() => toggleDone(t)}>
+      <button class="check" aria-label=${t.done ? 'Mark not done' : 'Mark done'} onClick=${(e) => onCheckTask(e, t)}>
         ${t.done ? '✓' : ''}
       </button>
       <div class="task-main" onClick=${() => showSheet(html`<${TaskEditor} id=${t.id} />`)}>

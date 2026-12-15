@@ -6,7 +6,9 @@ import {
 } from '../model.js';
 import { prettyDate, toMin, logicalNowMin, duration } from '../dates.js';
 import { syncStatus, describeStatus } from '../sync.js';
-import { Segmented, TaskRow, MoveActions, SmartActions, Sheet, showSheet, closeSheet, primeKeyboard } from '../ui.js';
+import { Segmented, TaskRow, MoveActions, SmartActions, Sheet, showSheet, closeSheet, primeKeyboard, celebrate } from '../ui.js';
+import { streaks, missedYesterday, dayProgress } from '../stats.js';
+import { Ring } from '../charts.js';
 
 export function TodayView() {
   const date = today();
@@ -20,6 +22,8 @@ export function TodayView() {
   const carried = sortTasks(carriedOver(date).filter((t) => !shown.has(t.id)));
   const [morning, daytime, evening] = SLOTS.map(([slot]) => routineFor(date, slot, info.type));
   const avoid = avoidHabits().filter((h) => h.showOnToday !== false);
+  const progress = dayProgress(date);
+  const missed = missedYesterday(date);
 
   return html`
     <header class="page-head">
@@ -27,11 +31,20 @@ export function TodayView() {
         <div class="eyebrow">Today</div>
         <h1>${prettyDate(date)}</h1>
       </div>
-      <a href="#/more" class="sync-state ${syncStatus().state}" title=${describeStatus()}>${describeStatus()}</a>
+      <div class="head-side">
+        ${progress.total > 0 && html`<${Ring} done=${progress.done} total=${progress.total} />`}
+        <a href="#/more" class="sync-state ${syncStatus().state}" title=${describeStatus()}>${describeStatus()}</a>
+      </div>
     </header>
 
     <${Segmented} value=${info.type} onChange=${(v) => setDay(date, { type: v })}
       options=${[{ v: 'uni', label: 'University day' }, { v: 'home', label: 'Home day' }]} />
+
+    ${missed.map((h) => html`
+      <div class="banner" role="note">
+        <strong>Never miss twice.</strong> You missed <em>${h.name}</em> yesterday.
+        ${h.minimum ? html` Even the bad-day minimum counts today: ${h.minimum}.` : ' Do any version of it today.'}
+      </div>`)}
 
     <${RoutineCard} title="Morning" items=${morning} date=${date} />
 
@@ -110,13 +123,23 @@ export function HabitCheck({ habit, date }) {
   const wake = habit.builtin === 'wake';
   const title = wake ? `Woke up by ${getDoc().settings.wakeTime}?` : habit.name;
   const labels = wake ? ['On time', 'Bad-day min', 'Missed'] : ['Done', 'Bad-day min', 'Missed'];
+  const streak = date === today() ? streaks(habit).current : 0;
+  const onChange = (v, e) => {
+    setHabit(date, habit.id, v);
+    if (v !== 'full' && v !== 'min') return;
+    const n = streaks(habit).current;
+    celebrate(e?.target, v === 'min' ? 'Bad-day minimum still counts.' : n >= 2 ? `${habit.name}: ${n} days in a row` : null);
+  };
   return html`
     <div class="check-row">
-      <div>
-        <div class="check-title">${title}${habit.time && !wake && html` <span class="muted small">· ${habit.time}</span>`}</div>
-        ${habit.minimum && html`<div class="muted small">Bad-day minimum: ${habit.minimum}</div>`}
+      <div class="check-head">
+        <div>
+          <div class="check-title">${title}${habit.time && !wake && html` <span class="muted small">· ${habit.time}</span>`}</div>
+          ${habit.minimum && html`<div class="muted small">Bad-day minimum: ${habit.minimum}</div>`}
+        </div>
+        ${streak >= 2 && html`<span class="streak ${status ? '' : 'at-risk'}" title="Current streak">${streak} d</span>`}
       </div>
-      <${Segmented} small clearable value=${status} onChange=${(v) => setHabit(date, habit.id, v)}
+      <${Segmented} small clearable value=${status} onChange=${onChange}
         options=${[{ v: 'full', label: labels[0], cls: 'ok' }, { v: 'min', label: labels[1], cls: 'meh' }, { v: 'miss', label: labels[2], cls: 'bad' }]} />
     </div>`;
 }
@@ -128,7 +151,11 @@ export function AvoidCheck({ habit, date, noTitle = false }) {
   return html`
     <div class="check-row">
       ${!noTitle && html`<div class="check-title">${habit.name}</div>`}
-      <${Segmented} small clearable value=${status} onChange=${(v) => setHabit(date, habit.id, v, { count: v === 'slip' ? Math.max(count, 1) : 0 })}
+      <${Segmented} small clearable value=${status} onChange=${(v, e) => {
+          setHabit(date, habit.id, v, { count: v === 'slip' ? Math.max(count, 1) : 0 });
+          if (v === 'clean') { const n = streaks(habit).current; celebrate(e?.target, n >= 2 ? `${n} clean days in a row` : 'Clean day logged.'); }
+          if (v === 'slip') celebrate(null, 'Logged. Honest tracking is the win — tomorrow is a fresh day.', true);
+        }}
         options=${[{ v: 'clean', label: 'Clean', cls: 'ok' }, { v: 'slip', label: 'Slipped', cls: 'meh' }]} />
       ${habit.countable && status === 'slip' && html`
         <div class="stepper">

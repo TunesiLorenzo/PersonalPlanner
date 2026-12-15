@@ -9,9 +9,10 @@ A personal routine & task planner. It's an installable web app (PWA) for phone a
 | 1 | App shell, offline, Today view, task inbox, week planning | ✅ done |
 | 1b | Categories + subcategories with colours, hard/flexible deadlines, "All open" view, editable routine, cut-back habits | ✅ done |
 | 2 | Google Drive sync (Apps Script) + GitHub Pages deploy | ✅ done |
+| 2b | Progress tab: done log, habit/task charts, streaks, never-miss-twice; livelier UI | ✅ done |
 | 3 | Editable day templates | ⏳ next |
 | 4 | Recurring needs | — |
-| 5 | Habits & streaks | — |
+| 5 | Habits & streaks | mostly done in 2b (streaks, never-miss-twice) |
 | 6 | Weekly review | — |
 | 7 | ntfy reminders | — |
 
@@ -39,6 +40,7 @@ Start `python tools/dev_server.py 8765`, then open each page in a browser. Resul
 | Page | What it checks |
 |---|---|
 | http://127.0.0.1:8765/tests/smoke.html | UI flows: quick-add, categories, deadlines, habits, settings, migration |
+| http://127.0.0.1:8765/tests/progress.html | Streak maths, Overview charts, Log search/undo, Today ring + celebrations, colour migration |
 | http://127.0.0.1:8765/tests/reload.html | Data survives a reload |
 | http://127.0.0.1:8765/tests/apps-script.html | The real `apps-script/Code.gs`, run against fake Google services |
 | http://127.0.0.1:8765/tests/sync.html | Two simulated devices syncing, conflicts, offline recovery |
@@ -70,7 +72,7 @@ habitLog   { "YYYY-MM-DD|habitId": { status: "full"|"min"|"miss" | "clean"|"slip
 weeks      { "YYYY-Www": { uniDays:["Tue","Thu"], priorities[], reviewedAt } }      step 6
 ```
 
-`schema` is 2. Data saved by step 1 (flat tags, hard-coded habits) is upgraded automatically when it loads (`migrate()` in [js/store.js](js/store.js)).
+`schema` is 3. Older data (step 1 flat tags and hard-coded habits; step 1b pastel colours) is upgraded automatically when it loads (`migrate()` in [js/store.js](js/store.js)).
 
 ### Categories
 Categories have two levels, for example *Work → Writing / Research*, *Hobby → Cosplay*, *Chore → Home / Errands*. You edit them in **More → Categories**:
@@ -89,6 +91,30 @@ Tasks store category ids, so renaming a category doesn't affect its tasks.
 - **Routine items** are things to do. Each has a time of day, an optional time, which weekdays, University and/or Home days, and a bad-day minimum that still counts. Today shows them grouped as Morning / During the day / Evening.
 - **Cutting back** habits are marked Clean or Slipped each day, optionally with an amount. The app shows days since the last slip and clean days in the last 30. Untick "Show on Today" to keep a habit private to the Habits tab.
 - **Built-in items:** *Wake on time* uses the wake target from Settings. *Top 3 done* is calculated: all three done counts as done, and the must-do done counts as the bad-day minimum.
+
+### Progress tab
+- **Overview:**
+  - a range filter (7 / 30 / 90 days) that applies to everything on the page
+  - stat tiles: tasks done compared with the previous period, must-do hit rate, best current streak, and routine kept %
+  - tasks done per day, with a dashed average line
+  - tasks done by category
+  - a matrix of every habit over the last 14 days. Tap a habit to see its streaks, a calendar heatmap, and amounts for countable habits.
+
+  Every chart has a **Table** toggle that shows the same numbers as text, plus hover/focus tooltips.
+- **Log:** a timeline of your days. Each day shows the tasks you finished, with times, plus all habit entries. Tap a day to fix a forgotten habit entry or undo a task. Search and the category filter look through your whole history. A task finished at 01:30 counts for the previous day.
+- **Habits:** the routine and cut-back editor.
+
+**Streaks** count your bad-day minimum. Days a habit isn't scheduled are skipped. If today isn't logged yet, the streak doesn't break. **Never miss twice:** when you missed a routine item yesterday, Today shows a banner with its bad-day minimum.
+
+**Chart colours** come from a palette validated for colour-blind readers against the app's dark card colour. That's why categories now use the stronger colours. Old pastel category colours are remapped automatically when your data loads. Habit cells use a one-hue blue scale (bad-day minimum dimmer, fully done brighter). Missed and slipped days also show a × so they never depend on colour alone.
+
+**Feedback:**
+- the progress ring in the Today header
+- particle bursts and a phone vibration when you finish a must-do, the top 3, a habit, or the whole day
+- encouraging toasts
+- page and card entrance animations
+
+All motion switches off if your device asks for reduced motion.
 
 ### Quick-add
 
