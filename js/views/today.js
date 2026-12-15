@@ -2,7 +2,7 @@ import { html, useState, useRef, useEffect } from '../vendor/preact-htm.js';
 import { get, getDoc } from '../store.js';
 import {
   dayInfo, setDay, addToTop3, removeFromTop3, habitStatus, habitEntry, setHabit, carriedOver, tasksWhen,
-  sortTasks, addTask, parseQuick, today, openTasks, deadlineState, routineFor, avoidHabits, SLOTS,
+  sortTasks, addTask, parseQuick, today, openTasks, deadlineState, routineFor, avoidHabits, SLOTS, typeOptions,
 } from '../model.js';
 import { prettyDate, toMin, logicalNowMin, duration } from '../dates.js';
 import { syncStatus, describeStatus } from '../sync.js';
@@ -38,7 +38,7 @@ export function TodayView() {
     </header>
 
     <${Segmented} value=${info.type} onChange=${(v) => setDay(date, { type: v })}
-      options=${[{ v: 'uni', label: 'University day' }, { v: 'home', label: 'Home day' }]} />
+      options=${typeOptions()} />
 
     ${missed.map((h) => html`
       <div class="banner" role="note">
@@ -171,6 +171,7 @@ function WorkWindow({ info, date }) {
   const start = toMin(info.startBy), stop = toMin(info.stopAt);
   const now = logicalNowMin(settings.dayStartsAt);
   let status = '', cls = '';
+  if (start == null && stop == null) status = `No work planned today — ${info.tpl.name || 'rest'}. Enjoy it.`;
   if (start != null && stop != null) {
     if (now < start) { status = `Start work by ${info.startBy} — in ${duration(start - now)}`; }
     else if (now < stop) { status = `Work time. Stop at ${info.stopAt} — ${duration(stop - now)} left`; cls = 'ok'; }
@@ -193,7 +194,7 @@ function Schedule({ info }) {
   const now = logicalNowMin(getDoc().settings.dayStartsAt);
   return html`
     <section class="card">
-      <div class="card-head"><h2>${info.tpl.name || 'Schedule'}</h2></div>
+      <div class="card-head"><h2>${info.tpl.name || 'Schedule'}</h2><a class="link-btn small" href=${'#/templates?t=' + info.type}>Edit</a></div>
       <ol class="blocks">
         ${blocks.map((b) => {
           const s = toMin(b.start), e = toMin(b.end) ?? s + 30;

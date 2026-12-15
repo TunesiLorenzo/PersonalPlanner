@@ -189,7 +189,7 @@ function LogView() {
           <li class="log-day ${isOpen ? 'open' : ''} ${d === t ? 'is-today' : ''}" key=${d}>
             <button class="log-head" onClick=${() => toggle(d)} aria-expanded=${isOpen}>
               <span class="log-date"><strong>${d === t ? 'Today' : d === addDays(t, -1) ? 'Yesterday' : shortDate(d)}</strong>
-                <span class="muted small">${info.type === 'uni' ? 'University' : 'Home'}</span></span>
+                <span class="muted small">${info.tpl.short || info.tpl.name || ''}</span></span>
               <span class="log-summary">
                 <span class="log-pill">${tasks.length} done</span>
                 ${top3 && html`<span class="log-pill ${top3}">${top3 === 'full' ? 'top 3 ✓' : top3 === 'min' ? 'must-do ✓' : 'top 3 ✗'}</span>`}

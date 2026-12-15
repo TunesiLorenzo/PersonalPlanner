@@ -30,7 +30,7 @@ export function defaultDoc() {
     }),
     templates: {
       uni: r({
-        id: 'uni', name: 'University day', startWork: '09:00', stopWork: '17:00',
+        id: 'uni', name: 'University day', short: 'Uni', order: 1, days: [], startWork: '09:00', stopWork: '17:00',
         blocks: [
           { start: '07:30', end: '07:50', label: 'Wake, water, no phone', note: '' },
           { start: '07:50', end: '08:05', label: 'Walk to the station', note: 'Counts as morning movement' },
@@ -44,7 +44,7 @@ export function defaultDoc() {
         ],
       }),
       home: r({
-        id: 'home', name: 'Home day', startWork: '09:00', stopWork: '17:30',
+        id: 'home', name: 'Home day', short: 'Home', order: 2, days: [], startWork: '09:00', stopWork: '17:30',
         blocks: [
           { start: '07:30', end: '07:45', label: 'Wake, water, no phone', note: '' },
           { start: '07:45', end: '09:00', label: 'Daylight, breakfast, plan the day', note: '' },
@@ -56,9 +56,20 @@ export function defaultDoc() {
           { start: '22:30', end: '23:00', label: 'Wind down', note: 'Phone out of the bedroom' },
         ],
       }),
+      rest: r({
+        id: 'rest', name: 'Rest day', short: 'Rest', order: 3, days: ['Sat', 'Sun'], startWork: '', stopWork: '',
+        blocks: [
+          { start: '08:30', end: '09:00', label: 'Slow morning', note: 'Daylight first, phone later' },
+          { start: '10:00', end: '12:00', label: 'Chores & errands', note: 'The weekend jobs' },
+          { start: '12:30', end: '13:30', label: 'Lunch', note: '' },
+          { start: '15:00', end: '17:00', label: 'Hobby time', note: 'Cosplay, reading, outside' },
+          { start: '19:00', end: '19:45', label: 'Exercise + stretch', note: '' },
+          { start: '22:30', end: '23:00', label: 'Wind down', note: 'Phone out of the bedroom' },
+        ],
+      }),
     },
     // kind: 'build' (do it) | 'avoid' (cut back). slot: morning | daytime | evening.
-    // days: [] = every day, else ['Mon', ...]. dayTypes: [] = both, else ['uni'] / ['home'].
+    // days: [] = every day, else ['Mon', ...]. dayTypes: [] = all day types, else template ids (['uni'], ['home', 'rest']).
     habits: {
       wake: r({ id: 'wake', builtin: 'wake', kind: 'build', name: 'Wake on time', slot: 'morning',
         minimum: 'Up within 30 min of target', days: [], dayTypes: [], showOnToday: true, order: 1 }),

@@ -10,8 +10,8 @@ A personal routine & task planner. It's an installable web app (PWA) for phone a
 | 1b | Categories + subcategories with colours, hard/flexible deadlines, "All open" view, editable routine, cut-back habits | ✅ done |
 | 2 | Google Drive sync (Apps Script) + GitHub Pages deploy | ✅ done |
 | 2b | Progress tab: done log, habit/task charts, streaks, never-miss-twice; livelier UI | ✅ done |
-| 3 | Editable day templates | ⏳ next |
-| 4 | Recurring needs | — |
+| 3 | Editable day templates + custom day types (Rest day default for weekends) | ✅ done |
+| 4 | Recurring needs | ⏳ next |
 | 5 | Habits & streaks | mostly done in 2b (streaks, never-miss-twice) |
 | 6 | Weekly review | — |
 | 7 | ntfy reminders | — |
@@ -40,6 +40,7 @@ Start `python tools/dev_server.py 8765`, then open each page in a browser. Resul
 | Page | What it checks |
 |---|---|
 | http://127.0.0.1:8765/tests/smoke.html | UI flows: quick-add, categories, deadlines, habits, settings, migration |
+| http://127.0.0.1:8765/tests/templates.html | Template editor, weekday defaults, custom day types, fallbacks |
 | http://127.0.0.1:8765/tests/progress.html | Streak maths, Overview charts, Log search/undo, Today ring + celebrations, colour migration |
 | http://127.0.0.1:8765/tests/reload.html | Data survives a reload |
 | http://127.0.0.1:8765/tests/apps-script.html | The real `apps-script/Code.gs`, run against fake Google services |
@@ -59,7 +60,7 @@ The tests wipe the planner data in the browser they run in. That's why they refu
 ```
 settings   { wakeTime, dayStartsAt, defaultDayType,
              categories: [{ id, name, color, subs: [{ id, name }] }] }
-templates  { uni|home: { name, startWork, stopWork, blocks:[{start,end,label,note}] } }
+templates  { uni|home|rest|<id>: { name, short, order, days:["Sat",…], startWork, stopWork, blocks:[{start,end,label,note}] } }
 days       { "YYYY-MM-DD": { type, top3:[taskId], mustDo, startBy, stopAt } }   only fields you changed; the rest comes from the template
 tasks      { id: { title, category, sub, firstStep, when: "inbox"|"week"|"YYYY-MM-DD",
                    due, dueKind: "hard"|"flex", postponed, done, doneAt, createdAt } }
@@ -91,6 +92,17 @@ Tasks store category ids, so renaming a category doesn't affect its tasks.
 - **Routine items** are things to do. Each has a time of day, an optional time, which weekdays, University and/or Home days, and a bad-day minimum that still counts. Today shows them grouped as Morning / During the day / Evening.
 - **Cutting back** habits are marked Clean or Slipped each day, optionally with an amount. The app shows days since the last slip and clean days in the last 30. Untick "Show on Today" to keep a habit private to the Habits tab.
 - **Built-in items:** *Wake on time* uses the wake target from Settings. *Top 3 done* is calculated: all three done counts as done, and the must-do done counts as the bad-day minimum.
+
+### Day templates (More → Day templates)
+Each **day type** is a template with:
+- a name and a short label
+- a work window (start / stop), which can be empty, meaning no work that day
+- the weekdays it applies to by default
+- a schedule of blocks: tap a block to edit its time, label and suggestion note; blocks re-sort by time
+
+There are three built-in day types: **University**, **Home**, and **Rest**. Rest is the default for Sat and Sun and has no work window. You can reset the built-in ones. **Duplicate** creates a new day type, for example *Conference day*, which you can delete later.
+
+**Which template a day uses:** the type you picked for that day (on Today or in Week), then the weekly review's university days, then the weekday default, then the default in Settings. If a type is deleted, any days using it fall back to the next rule.
 
 ### Progress tab
 - **Overview:**

@@ -1,6 +1,6 @@
 import { html, useState } from '../vendor/preact-htm.js';
 import { getDoc, put, importDoc, uid } from '../store.js';
-import { categories, saveCategories, countTasksInCategory, PALETTE } from '../model.js';
+import { categories, saveCategories, countTasksInCategory, PALETTE, typeOptions } from '../model.js';
 import { Segmented, showToast } from '../ui.js';
 import { getConfig, setConfig, testConnection, syncNow, syncStatus, describeStatus } from '../sync.js';
 
@@ -36,9 +36,10 @@ export function SettingsView() {
         <label>Day starts at<input type="time" value=${s.dayStartsAt} onChange=${(e) => set({ dayStartsAt: e.currentTarget.value })} /></label>
       </div>
       <p class="muted small">Before "day starts at", the app still shows the previous day, so late nights don't flip the date.</p>
-      <label>Default day type</label>
+      <label>Default day type <span class="muted">(for weekdays no template claims)</span></label>
       <${Segmented} small value=${s.defaultDayType} onChange=${(v) => v && set({ defaultDayType: v })}
-        options=${[{ v: 'uni', label: 'University' }, { v: 'home', label: 'Home' }]} />
+        options=${typeOptions(true)} />
+      <a class="btn" href="#/templates">Edit day templates →</a>
     </section>
 
     <${CategoryEditor} />

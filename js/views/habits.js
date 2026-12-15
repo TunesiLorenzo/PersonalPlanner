@@ -1,6 +1,6 @@
 import { html, useState } from '../vendor/preact-htm.js';
 import { get, put, remove, list } from '../store.js';
-import { allHabits, addHabit, moveHabit, today, SLOTS, dayInfo, scheduledOn } from '../model.js';
+import { allHabits, addHabit, moveHabit, today, SLOTS, dayInfo, scheduledOn, templates } from '../model.js';
 import { daysBetween, addDays } from '../dates.js';
 import { Sheet, Segmented, showSheet, closeSheet, showToast } from '../ui.js';
 import { HabitCheck, AvoidCheck } from './today.js';
@@ -13,7 +13,7 @@ function summary(h) {
   const parts = [slotName(h.slot)];
   if (h.time && h.builtin !== 'wake') parts.push(h.time);
   if (h.days?.length) parts.push(WEEK.filter((d) => h.days.includes(d)).join(' '));
-  if (h.dayTypes?.length === 1) parts.push(h.dayTypes[0] === 'uni' ? 'University days' : 'Home days');
+  if (h.dayTypes?.length) parts.push(templates().filter((t) => h.dayTypes.includes(t.id)).map((t) => t.short || t.name).join(' + ') + ' days');
   if (h.showOnToday === false) parts.push('not on Today');
   return parts.join(' · ');
 }
@@ -146,7 +146,7 @@ function HabitEditor({ id, kind }) {
           </div>
           <label>Day type <span class="muted">(none selected = both)</span></label>
           <div class="chips">
-            ${[['uni', 'University days'], ['home', 'Home days']].map(([v, label]) => html`
+            ${templates().map((t) => [t.id, t.name]).map(([v, label]) => html`
               <button type="button" class="chip-btn ${f.dayTypes.includes(v) ? 'on' : ''}"
                 onClick=${() => setF((p) => ({ ...p, dayTypes: toggleIn(p.dayTypes, v) }))}>${label}</button>`)}
           </div>

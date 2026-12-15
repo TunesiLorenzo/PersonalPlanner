@@ -127,21 +127,66 @@ export function groupByDeadline(ts, ref = today()) {
   return groups;
 }
 
+// ---------- Day templates (day types) ----------
+
+export const BUILTIN_TEMPLATES = ['uni', 'home', 'rest'];
+export const templates = () => list('templates').sort((a, b) => (a.order || 0) - (b.order || 0));
+export const templateShort = (id) => { const t = get('templates', id); return t ? t.short || t.name : id; };
+// Options for day-type pickers: full names while they fit, short labels beyond three.
+export const typeOptions = (short = false) => {
+  const ts = templates();
+  return ts.map((t) => ({ v: t.id, label: short || ts.length > 3 ? t.short || t.name : t.name }));
+};
+
+// Which template a day uses: picked for that day > weekly plan > weekday default > settings default.
+export function dayType(date, rec = get('days', date) || {}) {
+  const ok = (id) => id && get('templates', id);
+  if (ok(rec.type)) return rec.type;
+  const week = get('weeks', isoWeekId(date));
+  if (week?.uniDays?.includes(dayAbbr(date)) && ok('uni')) return 'uni';
+  const byWeekday = templates().find((t) => t.days?.includes(dayAbbr(date)));
+  if (byWeekday) return byWeekday.id;
+  const def = getDoc().settings.defaultDayType;
+  return ok(def) ? def : templates()[0]?.id || 'home';
+}
+
+export function saveTemplate(id, patch) { put('templates', id, patch); }
+
+// A weekday can default to only one template.
+export function setTemplateWeekdays(id, days) {
+  for (const t of templates()) {
+    if (t.id === id) continue;
+    const keep = (t.days || []).filter((d) => !days.includes(d));
+    if (keep.length !== (t.days || []).length) put('templates', t.id, { days: keep });
+  }
+  put('templates', id, { days });
+}
+
+export function duplicateTemplate(id) {
+  const src = get('templates', id);
+  const nid = uid();
+  const order = Math.max(0, ...templates().map((t) => t.order || 0)) + 1;
+  put('templates', nid, {
+    name: `${src.name} (copy)`, short: `${src.short || src.name}*`, order, days: [],
+    startWork: src.startWork || '', stopWork: src.stopWork || '', blocks: (src.blocks || []).map((b) => ({ ...b })),
+  });
+  return nid;
+}
+
+export const sortBlocks = (blocks) => [...blocks].sort((a, b) => (a.start || '99') < (b.start || '99') ? -1 : (a.start || '99') > (b.start || '99') ? 1 : 0);
+
 // ---------- Days ----------
 
 export function dayInfo(date) {
-  const doc = getDoc();
   const rec = get('days', date) || {};
-  const week = get('weeks', isoWeekId(date));
-  const planned = week?.uniDays ? (week.uniDays.includes(dayAbbr(date)) ? 'uni' : 'home') : null;
-  const type = rec.type || planned || doc.settings.defaultDayType || 'home';
+  const type = dayType(date, rec);
   const tpl = get('templates', type) || {};
   const top3 = (rec.top3 || []).filter((id) => get('tasks', id));
   return {
     date, type, tpl, rec, top3,
     mustDo: top3.includes(rec.mustDo) ? rec.mustDo : top3[0] || null,
-    startBy: rec.startBy || tpl.startWork,
-    stopAt: rec.stopAt || tpl.stopWork,
+    startBy: rec.startBy ?? tpl.startWork ?? '',
+    stopAt: rec.stopAt ?? tpl.stopWork ?? '',
   };
 }
 

@@ -1,6 +1,6 @@
 import { html } from '../vendor/preact-htm.js';
 import { list } from '../store.js';
-import { tasksWhen, sortTasks, dayInfo, today, setDay } from '../model.js';
+import { tasksWhen, sortTasks, dayInfo, today, setDay, typeOptions } from '../model.js';
 import { weekDates, shortDate, isDate, isoWeekId } from '../dates.js';
 import { TaskRow, SmartActions, Segmented } from '../ui.js';
 
@@ -32,7 +32,7 @@ export function WeekView() {
           <div class="card-head">
             <h2>${d === t0 ? 'Today' : shortDate(d)}</h2>
             <${Segmented} small value=${info.type} onChange=${(v) => setDay(d, { type: v })}
-              options=${[{ v: 'uni', label: 'Uni' }, { v: 'home', label: 'Home' }]} />
+              options=${typeOptions(true)} />
           </div>
           ${ts.length === 0 ? html`<p class="muted small">No tasks.</p>` : html`
             <ul class="tasks">${ts.map((t) => html`<${TaskRow} t=${t} highlight=${info.mustDo === t.id}><${SmartActions} t=${t} /><//>`)}</ul>`}

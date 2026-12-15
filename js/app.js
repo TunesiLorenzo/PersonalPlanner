@@ -8,6 +8,7 @@ import { WeekView } from './views/week.js';
 import { ProgressShell } from './views/progress.js';
 import { hideTip } from './charts.js';
 import { SettingsView } from './views/settings.js';
+import { TemplatesView } from './views/templates.js';
 import { startSync, syncSubscribe } from './sync.js';
 
 const Progress = () => html`<${ProgressShell} route=${route()} />`;
@@ -21,10 +22,11 @@ const ROUTES = {
   log: { view: Progress, tab: 'progress' },
   habits: { view: Progress, tab: 'progress' },
   more: { label: 'More', icon: '⋯', view: SettingsView },
+  templates: { view: TemplatesView, tab: 'more' },
 };
 const TABS = Object.entries(ROUTES).filter(([, x]) => x.label);
 
-const route = () => { const r = location.hash.replace(/^#\/?/, ''); return ROUTES[r] ? r : 'today'; };
+const route = () => { const r = location.hash.replace(/^#\/?/, '').split('?')[0]; return ROUTES[r] ? r : 'today'; };
 
 function openQuickAdd() {
   primeKeyboard();
@@ -66,7 +68,7 @@ function App() {
   const toast = currentToast();
 
   return html`
-    <main class="page" key=${r}>
+    <main class="page" key=${location.hash.split('?')[0] === '#/' + r ? location.hash : r}>
       <${View} />
     </main>
     <button class="fab" aria-label="Add task (n)" title="Add task (n)" onClick=${openQuickAdd}>+</button>

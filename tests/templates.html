@@ -1,0 +1,84 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../css/app.css"></head><body>
+<script>if (!['localhost', '127.0.0.1'].includes(location.hostname)) { document.write('Tests only run locally: they wipe this browser\'s planner data.'); throw new Error('not local'); }</script>
+<div id="app"></div><pre id="out"></pre>
+<script type="module">
+localStorage.clear();
+const out = []; const log = (ok, m) => out.push((ok ? 'PASS ' : 'FAIL ') + m);
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+const $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)];
+const btn = (txt, root = document) => [...root.querySelectorAll('button')].find(b => b.textContent.trim().startsWith(txt));
+const change = (el, v) => { el.value = v; el.dispatchEvent(new Event('change', { bubbles: true })); };
+window.confirm = () => true;
+try {
+  const store = await import('../js/store.js'); const m = await import('../js/model.js'); const D = await import('../js/dates.js');
+  const t = m.today();
+  const sat = D.addDays(t, (6 - D.weekday(t) + 7) % 7 || 7), mon = m.nextMonday(t);
+  log(m.templates().map(x => x.id).join() === 'uni,home,rest', 'three default templates');
+  log(m.dayType(sat) === 'rest' && m.dayType(D.addDays(sat, 1)) === 'rest' && m.dayType(mon) === 'home', 'weekends default to Rest, weekdays to Home');
+  log(m.dayInfo(sat).startBy === '' && m.dayInfo(sat).stopAt === '', 'Rest day has no work window');
+
+  await import('../js/app.js'); await sleep(100);
+  log(btn('University day') && btn('Home day') && btn('Rest day'), 'Today picker lists all three types');
+  log($('.card-head a[href^="#/templates"]')?.getAttribute('href') === '#/templates?t=' + m.dayType(t), 'Schedule card links to its template');
+
+  // Editor
+  location.hash = '#/templates?t=home'; await sleep(120);
+  log($('h1').textContent === 'Home day' && $$('.tab.on')[0]?.textContent.includes('More'), 'editor opens on Home, More tab lit');
+  change($$('.card.form input')[0], 'Home office day'); await sleep(30);
+  change($$('input[type=time]')[0], '08:30'); await sleep(30);
+  log(store.get('templates', 'home').name === 'Home office day' && m.dayInfo(mon).startBy === '08:30', 'rename + start time apply to days');
+  const nBlocks = store.get('templates', 'home').blocks.length;
+  btn('+ Add block').click(); await sleep(50);
+  log(store.get('templates', 'home').blocks.length === nBlocks + 1 && !!$('.block-edit'), 'add block opens its editor');
+  const ed = $('.block-edit');
+  change(ed.querySelectorAll('input')[2], 'Guitar'); await sleep(30);
+  change($('.block-edit').querySelectorAll('input')[0], '06:45'); await sleep(50);
+  const bl = store.get('templates', 'home').blocks;
+  log(bl[0].label === 'Guitar' && bl[0].start === '06:45', 'changing start time re-sorts the schedule');
+  log($('.block-edit input[type=time]').value === '06:45', 'editor follows the moved block');
+  btn('Delete block').click(); await sleep(50);
+  log(store.get('templates', 'home').blocks.length === nBlocks, 'delete block');
+
+  // weekday ownership
+  btn('Sat', $$('.card.form')[0]).click(); await sleep(50);
+  log(store.get('templates', 'home').days.includes('Sat') && !store.get('templates', 'rest').days.includes('Sat'), 'claiming Sat for Home removes it from Rest');
+  log(m.dayType(sat) === 'home' && m.dayType(D.addDays(sat, 1)) === 'rest', 'weekday defaults follow');
+  btn('Sat', $$('.card.form')[0]).click(); await sleep(50);
+  log(m.dayType(sat) === 'home', 'unclaimed Sat falls back to settings default (home)');
+
+  // duplicate -> custom type
+  btn('Duplicate as new day type').click(); await sleep(80);
+  const custom = m.templates().find(x => !m.BUILTIN_TEMPLATES.includes(x.id));
+  log(custom && custom.name === 'Home office day (copy)' && $('h1').textContent === custom.name, 'duplicate creates and opens a new type');
+  change($$('.card.form input')[0], 'Conference day'); change($$('.card.form input')[1], 'Conf'); await sleep(40);
+  btn('Wed', $$('.card.form')[0]).click(); await sleep(40);
+  log(m.dayType(D.addDays(mon, 2)) === custom.id, 'custom type can own a weekday');
+  location.hash = '#/habits'; await sleep(100);
+  btn('+ Add routine item').click(); await sleep(50);
+  log(!!btn('Conference day', $('.sheet')), 'habit day-type chips include the custom type');
+  $('.sheet .icon-btn').click(); await sleep(30);
+  location.hash = '#/week'; await sleep(100);
+  log(!!btn('Conf'), 'week view picker uses short labels incl. custom');
+  location.hash = '#/templates?t=' + custom.id; await sleep(100);
+  btn('Delete day type').click(); await sleep(60);
+  log(!store.get('templates', custom.id) && m.dayType(D.addDays(mon, 2)) === 'home', 'deleting a type falls back');
+  // a day explicitly set to a deleted type falls back too
+  store.put('days', mon, { type: custom.id });
+  log(m.dayType(mon) === 'home', 'day pinned to deleted type falls back');
+
+  // reset builtin
+  location.hash = '#/templates?t=home'; await sleep(100);
+  btn('Reset to original').click(); await sleep(50);
+  const h = store.get('templates', 'home');
+  log(h.name === 'Home day' && h.startWork === '09:00' && h.updatedAt > 0, 'reset restores original (and syncs as a change)');
+
+  // no-work button + Today status
+  location.hash = '#/templates?t=' + m.dayType(t); await sleep(100);
+  btn('No work on this day type').click(); await sleep(50);
+  location.hash = '#/today'; await sleep(100);
+  log($('.status')?.textContent.startsWith('No work planned today'), 'Today says no work planned');
+  change($$('.card input[type=time]')[0], '10:00'); change($$('.card input[type=time]')[1], '12:00'); await sleep(50);
+  log(m.dayInfo(t).startBy === '10:00' && m.dayInfo(t).stopAt === '12:00', 'a single day can still get a work window');
+} catch (e) { out.push('ERROR ' + e.stack); }
+document.getElementById('out').textContent = 'RESULTS\n' + out.join('\n') + '\nEND';
+</script></body></html>
