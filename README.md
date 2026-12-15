@@ -14,7 +14,7 @@ A personal routine & task planner. It's an installable web app (PWA) for phone a
 | 4 | Recurring needs (chores & bills); routine items done several times a day, partial completion, optional bad-day minimum | ✅ done |
 | 5 | Habits & streaks | mostly done in 2b (streaks, never-miss-twice) |
 | 6 | Weekly review: look back, clear the inbox, plan the days, weekly priorities | ✅ done |
-| 7 | ntfy reminders | ⏳ next |
+| 7 | Phone reminders via ntfy, sent by the Apps Script every 5 minutes | ✅ done |
 
 The backlog of parked features is in [BACKLOG.md](BACKLOG.md).
 
@@ -46,7 +46,8 @@ Start `python tools/dev_server.py 8765`, then open each page in a browser. Resul
 | http://127.0.0.1:8765/tests/review.html | Which week is planned, when the review is due, look-back numbers, the 5-step walk-through, priorities on Today/Week |
 | http://127.0.0.1:8765/tests/progress.html | Streak maths, Overview charts, Log search/undo, Today ring + celebrations, colour migration |
 | http://127.0.0.1:8765/tests/reload.html | Data survives a reload |
-| http://127.0.0.1:8765/tests/apps-script.html | The real `apps-script/Code.gs`, run against fake Google services |
+| http://127.0.0.1:8765/tests/apps-script.html | The real `apps-script/Code.gs` against fake Google services: sync, backups, and reminders (timing, logical day, de-duplication, retries, privacy, parity with the app's rules) |
+| http://127.0.0.1:8765/tests/reminders.html | Reminders page, topic generation, routine-item toggles; default records reaching the server |
 | http://127.0.0.1:8765/tests/sync.html | Two simulated devices syncing, conflicts, offline recovery |
 
 The tests wipe the planner data in the browser they run in. That's why they refuse to run anywhere except localhost or 127.0.0.1.
@@ -61,7 +62,8 @@ The tests wipe the planner data in the browser they run in. That's why they refu
 ### Data model
 
 ```
-settings   { wakeTime, dayStartsAt, defaultDayType, reviewDay: "Fri"|"Sat"|"Sun"|"Mon",
+settings   { wakeTime, dayStartsAt, defaultDayType, reviewDay: "Fri"|"Sat"|"Sun"|"Mon", timeZone,
+             reminders: { enabled, server, topic, click, morning, work, evening, bedtime, review },
              categories: [{ id, name, color, subs: [{ id, name }] }] }
 templates  { uni|home|rest|<id>: { name, short, order, days:["Sat",…], startWork, stopWork, blocks:[{start,end,label,note}] } }
 days       { "YYYY-MM-DD": { type, top3:[taskId], mustDo, startBy, stopAt } }   only fields you changed; the rest comes from the template
@@ -71,7 +73,7 @@ recurring  { id: { title, category, sub, note, order, start, lastDone, history:[
                    rule: { every:"days", n } | { every:"week", weekdays:["Sat"] } | { every:"month", monthDay } } }
 habits     { id: { name, kind: "build"|"avoid", order, archived, showOnToday,
                    build: slot: "morning"|"daytime"|"evening", time, days:["Mon",…], dayTypes:[templateId], minimum,
-                          target (times a day), minCount, noMin, partial
+                          target (times a day), minCount, noMin, partial, remind, remindText
                    avoid: countable, unit
                    builtin?: "wake"|"top3" } }
 habitLog   { "YYYY-MM-DD|habitId": { status: "full"|"min"|"partial"|"miss" | "clean"|"slip", count? } }
@@ -161,10 +163,11 @@ Tap **+** (or press **n**), type, then press Enter. You can set the category by 
 
 ## Deploy
 
-The setup has three parts:
+The setup has four parts:
 1. **The app** is static files served by GitHub Pages.
 2. **The sync backend** is a Google Apps Script that keeps your data in one JSON file in your Google Drive.
 3. **Each device** connects once, using the script's URL and a secret key.
+4. **Phone reminders** (optional): the same script sends notifications through ntfy.
 
 Neither the URL nor the key is ever stored in the repo. Each device keeps them in its own browser storage.
 
@@ -213,12 +216,39 @@ Every later `git push` redeploys the app automatically. Already-installed apps p
 
 The Today header shows the sync state: *Synced just now*, *Offline — changes saved on this device*, or *Sync problem: …*. Tap it to open the settings.
 
+### 4. Phone reminders (ntfy)
+
+The script checks every 5 minutes what is due and sends it to the free [ntfy](https://ntfy.sh) app on your phone. It works even when the planner is closed.
+
+1. **Update the script** if you set it up before step 7: paste the new [apps-script/Code.gs](apps-script/Code.gs) over the old one and save.
+2. In the function dropdown pick **`setupReminders`** and click **Run**. Google asks for two new permissions: *connect to an external service* (to send to ntfy) and *run when you're not present* (the 5-minute timer). Allow both.
+3. **Deploy → Manage deployments → ✏️ → Version: New version → Deploy** (same URL as before).
+4. In the app: **More → Phone reminders**, tick *Send reminders to my phone*. A random topic name appears.
+5. On the phone: install **ntfy** (Play Store / F-Droid / App Store), tap **+**, paste the topic name, subscribe. On Android, allow ntfy to run in the background (battery settings) so messages arrive on time.
+6. Back in the app press **Send test**. *Today's reminders* shows what the script will send today and what it already sent.
+
+What it sends (all optional, times editable):
+
+| Reminder | When | Example |
+|---|---|---|
+| Morning summary | wake time | *Home day · 3 tasks planned · 1 hard deadline due · 1 chore/bill due. Pick your must-do.* |
+| Work start / stop | the day's work window (not on Rest days) | *Work is over — Stop here and close the laptop.* |
+| Routine items you pick | the item's time, if not logged yet | *Routine reminder (19:00)*, or your own neutral text |
+| Evening check-in | 21:30, if something is unlogged | *4 items to log for today.* |
+| Wind down | 23:00 | *Time to wind down. Screens off soon.* |
+| Weekly review | 19:00, from the review day until done | *Ten minutes to look back and plan the week.* |
+
+**Privacy:** on ntfy.sh, anyone who knows a topic name can read it. The app makes a long random name (*Advanced → New random topic* replaces it), and messages never contain habit names or task titles, only counts and neutral text. For more privacy, use a self-hosted ntfy server or a protected topic: set the server under *Advanced*, and put the access token in the script's **Project Settings → Script Properties** as `NTFY_TOKEN`.
+
+Notes: a reminder goes out on the first check after its time (within 15 minutes; if the script was down longer it is skipped rather than sent late), each one at most once a day. Times follow the time zone of the device that last saved the reminder settings. To stop everything run `stopReminders`.
+
 ### How sync works
 
 - Every change is saved on the device first, so the app works fully offline.
 - About 1.5 seconds after you change something, the device sends just the changed records. The script merges them into the Drive file while holding a lock, then returns the merged file.
 - Each device also syncs when the app opens, when it comes back online, and every 5 minutes while it's open. When the app is hidden or closed, it makes a last attempt to send anything unsynced.
 - **Conflicts:** if both devices edit the **same** record before syncing, the later edit wins. Edits to different records are always kept.
+- Records you never changed (built-in templates, routine items, example chores) are sent once, unchanged, the first time the server doesn't have them, so the script sees the same data as the app. Any real edit still wins over them.
 - **Backups:** before the first write of each day, the script saves a dated copy (`planner-backup-YYYY-MM-DD.json`) in the `Planner` Drive folder and keeps the last 14. To restore one, download it, then use **More → Backup → Import JSON**. You can also export your own backups from the same place.
 
 ## Regenerate icons

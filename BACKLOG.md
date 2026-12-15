@@ -25,3 +25,5 @@ Parked on purpose. Add ideas here instead of building them.
 - Recurring: amount for bills (to chart spending) and a streak / "on time" rate per chore
 - Counted routine items: log the time of each tap (e.g. water spread through the day)
 - Weekly review: history of past reviews (notes + priorities kept), "carry over unfinished priorities" button
+- Reminders: action buttons in the notification (e.g. "Done" logging straight from the lock screen via ntfy actions + the script)
+- Reminders: per-chore reminder times; quiet hours / skip on Rest days per reminder

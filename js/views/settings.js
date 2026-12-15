@@ -5,7 +5,7 @@ import { Segmented, showToast } from '../ui.js';
 import { REVIEW_DAYS } from '../review.js';
 import { getConfig, setConfig, testConnection, syncNow, syncStatus, describeStatus } from '../sync.js';
 
-export const APP_VERSION = '0.5.0';
+export const APP_VERSION = '0.6.0';
 
 export function SettingsView() {
   const s = getDoc().settings;
@@ -52,6 +52,7 @@ export function SettingsView() {
       <div class="card-head"><h2>Routine & habits</h2></div>
       <a class="btn" href="#/habits">Edit routine & habits →</a>
       <a class="btn" href="#/recurring">Chores & bills →</a>
+      <a class="btn" href="#/reminders">Phone reminders →${getDoc().settings.reminders?.enabled ? ' (on)' : ''}</a>
     </section>
 
     <section class="card form">

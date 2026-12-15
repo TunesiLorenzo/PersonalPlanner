@@ -5,7 +5,7 @@
 const out = []; const log = (ok, m) => out.push((ok ? 'PASS ' : 'FAIL ') + m);
 try {
   // ---- fake Google services ----
-  const props = new Map(); const logs = [];
+  const props = new Map(); const logs = []; const triggers = []; const fetched = []; let ntfyCode = 200;
   let today = '2026-12-15';
   const files = new Map(); let nextId = 1;
   const mkFile = (name, content, parent) => {
@@ -28,7 +28,12 @@ try {
   const env = {
     PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => props.get(k) ?? null, setProperty: (k, v) => props.set(k, v), deleteProperty: (k) => props.delete(k) }) },
     LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock() {} }) },
-    Utilities: { getUuid: () => crypto.randomUUID(), formatDate: () => today },
+    // Dates marked .real are formatted for real (UTC); others give the fake "today" (backups).
+    Utilities: { getUuid: () => crypto.randomUUID(),
+      formatDate: (d, tz, f) => f === 'HH:mm' ? (d.real ? d.toISOString().slice(11, 16) : '12:00') : (d.real ? d.toISOString().slice(0, 10) : today) },
+    ScriptApp: { getProjectTriggers: () => triggers, deleteTrigger: (t) => triggers.splice(triggers.indexOf(t), 1),
+      newTrigger: (fn) => ({ timeBased: () => ({ everyMinutes: (n) => ({ create: () => { const t = { fn, n, getHandlerFunction: () => fn }; triggers.push(t); return t; } }) }) }) },
+    UrlFetchApp: { fetch: (url, opt) => { fetched.push({ url, ...opt, body: JSON.parse(opt.payload) }); return { getResponseCode: () => ntfyCode }; } },
     Session: { getScriptTimeZone: () => 'UTC' },
     Logger: { log: (s) => logs.push(s) },
     ContentService: { createTextOutput: (s) => ({ s, setMimeType() { return this; } }), MimeType: { JSON: 'json' } },
@@ -36,7 +41,7 @@ try {
       getFileById: (id) => { const f = files.get(id); if (!f) throw new Error('nope'); return f; } },
   };
   const src = await (await fetch('../apps-script/Code.gs')).text();
-  const gas = new Function(...Object.keys(env), src + '\nreturn { setup, rotateKey, doGet, doPost };')(...Object.values(env));
+  const gas = new Function(...Object.keys(env), src + '\nreturn { setup, rotateKey, doGet, doPost, setupReminders, stopReminders, remindAt_, dueDate_, isoWeekId_, dayType_ };')(...Object.values(env));
   const post = (body) => JSON.parse(gas.doPost({ postData: { contents: JSON.stringify(body) } }).s);
 
   // ---- tests ----
@@ -73,6 +78,92 @@ try {
   log(r.ok && props.get('FILE_ID') !== dataFile.id, 'trashed data file is recreated');
   gas.rotateKey();
   log(props.get('SYNC_KEY') !== key && post({ key, changes: null }).error === 'unauthorized', 'rotateKey invalidates old key');
+
+  // ================= reminders (step 7) =================
+  gas.setupReminders(); gas.setupReminders();
+  log(triggers.length === 1 && triggers[0].fn === 'remind' && triggers[0].n === 5, 'setupReminders: one 5-minute trigger, no duplicates');
+  gas.stopReminders();
+  log(triggers.length === 0, 'stopReminders removes it');
+  gas.setupReminders();
+
+  const key2 = props.get('SYNC_KEY');
+  const S = await import('../js/store.js'); const R = await import('../js/recurring.js'); const D = await import('../js/dates.js');
+  const base = S.defaultDoc(); // what a device uploads (defaults included, see applyRemote)
+  base.settings.reminders = { enabled: true, server: 'https://ntfy.sh/', topic: 'planner-test-topic', click: 'https://me.github.io/PersonalPlanner/',
+    morning: true, work: true, evening: '21:30', bedtime: '00:30', review: '19:00' };
+  base.settings.timeZone = 'UTC';
+  base.habits.exercise.remind = true;
+  base.habits.phone.remind = true; base.habits.phone.remindText = 'Charge it in the kitchen';
+  base.tasks = {
+    a: { id: 'a', title: 'Secret thesis task', when: '2026-12-15', updatedAt: 1 },
+    b: { id: 'b', title: 'Late one', when: '2026-12-13', updatedAt: 1 },
+    c: { id: 'c', title: 'Grant report', when: 'inbox', due: '2026-12-15', dueKind: 'hard', updatedAt: 1 },
+    d: { id: 'd', title: 'Done already', when: '2026-12-15', done: true, updatedAt: 1 },
+  };
+  base.settings.updatedAt = 1000; // newer than the settings stored by the sync tests above
+  post({ key: key2, changes: base });
+  const at = (iso) => Object.assign(new Date(iso + 'Z'), { real: true });
+  const run = (iso) => { fetched.length = 0; return gas.remindAt_(at(iso)); };
+
+  let sent = run('2026-12-15T07:33:00');
+  const morning = fetched[0]?.body;
+  log(sent.join() === 'morning' && fetched[0].url === 'https://ntfy.sh' && morning.topic === 'planner-test-topic', 'morning summary sent at wake time (Tue 07:33)');
+  log(morning.message === 'Home day · 2 tasks planned · 1 hard deadline due · 1 chore/bill due. Pick your must-do.', 'summary: counts only — "' + morning.message + '"');
+  log(morning.click === 'https://me.github.io/PersonalPlanner/' && morning.tags[0] === 'sunrise', 'tap opens the app');
+  log(run('2026-12-15T07:38:00').length === 0, 'not sent twice');
+  log(run('2026-12-15T07:50:00').length === 0, 'nothing else due at 07:50');
+  log(run('2026-12-15T09:02:00').join() === 'work-start' && run('2026-12-15T17:31:00').join() === 'work-stop', 'work window start and stop');
+  log(run('2026-12-19T09:02:00').length === 0, 'no work reminder on a Rest day (Sat)');
+  sent = run('2026-12-15T19:01:00');
+  log(sent.join() === 'habit:exercise,review' && fetched[0].body.message === 'Routine reminder (19:00)', 'routine item at its time, neutral text (+ this week\'s review, due Mon–Wed)');
+  post({ key: key2, changes: { habitLog: { '2026-12-16|exercise': { date: '2026-12-16', habit: 'exercise', status: 'full', updatedAt: 9 } } } });
+  log(!run('2026-12-16T19:01:00').includes('habit:exercise'), 'skipped when already logged');
+  log(run('2026-12-15T22:31:00').join() === 'habit:phone' && fetched[0].body.message === 'Charge it in the kitchen', 'own notification text');
+  sent = run('2026-12-15T21:31:00');
+  log(sent.join() === 'evening' && /^\d+ items to log for today\.$/.test(fetched[0].body.message), 'evening check-in counts unlogged items: ' + fetched[0]?.body.message);
+  log(run('2026-12-16T00:32:00').join() === 'bedtime', 'after midnight still belongs to the evening before (bedtime 00:30)');
+  log(JSON.parse(props.get('REMINDERS_SENT'))['2026-12-15'].bedtime === 1, 'recorded under the logical date');
+  log(run('2026-12-20T19:03:00').includes('review'), 'weekly review on Sunday evening');
+  post({ key: key2, changes: { weeks: { '2026-W52': { id: '2026-W52', reviewedAt: 1, updatedAt: 9 } } } });
+  log(!run('2026-12-21T19:03:00').includes('review'), 'not once the review is done');
+
+  ntfyCode = 500;
+  log(run('2026-12-17T07:31:00').length === 0 && fetched.length === 1, 'ntfy error: not marked as sent');
+  ntfyCode = 200;
+  log(run('2026-12-17T07:36:00').join() === 'morning', 'retried on the next check');
+  props.set('NTFY_TOKEN', 'tk_123');
+  run('2026-12-17T09:01:00');
+  log(fetched[0].headers.Authorization === 'Bearer tk_123', 'access token sent when set');
+  props.delete('NTFY_TOKEN');
+
+  // privacy: no habit names or task titles in anything sent
+  const all = [];
+  for (const d of ['2026-12-18', '2026-12-20']) for (let m = 4 * 60; m < 28 * 60; m += 5) {
+    const h = Math.floor(m / 60) % 24, iso = (m >= 1440 ? D.addDays(d, 1) : d) + 'T' + String(h).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0') + ':00';
+    run(iso); all.push(...fetched.map((f) => JSON.stringify(f.body)));
+  }
+  const names = ['Exercise', 'Phone out', 'Porn', 'Drinking', 'Oversnacking', 'Secret thesis', 'Grant report', 'Late one', 'Groceries', 'Laundry'];
+  log(all.length >= 8 && !all.some((b) => names.some((n) => b.includes(n))), `privacy: ${all.length} messages over two days, no habit or task names`);
+
+  let a = post({ key: key2, action: 'notify-test', reminders: { topic: 'planner-x' } });
+  log(a.ok && a.scheduled && fetched.at(-1).body.topic === 'planner-x', 'notify-test sends and reports the trigger');
+  gas.stopReminders();
+  a = post({ key: key2, action: 'notify-test', reminders: { topic: 'planner-x' } });
+  log(a.ok && a.scheduled === false, 'notify-test notices a missing trigger');
+  a = post({ key: key2, action: 'reminders-preview' });
+  log(a.ok && Array.isArray(a.items) && a.items.length > 0 && a.items.every((x, i, arr) => !i || arr[i - 1].time <= x.time || x.time < '04:00'), 'preview lists today\'s reminders');
+  log(post({ key: 'nope', action: 'notify-test' }).error === 'unauthorized' && post({ key: key2, action: 'zzz' }).error === 'unknown action', 'actions need the key');
+  post({ key: key2, changes: { settings: { ...base.settings, reminders: { ...base.settings.reminders, enabled: false }, updatedAt: 2000 } } });
+  log(run('2026-12-22T07:31:00').length === 0, 'disabled: nothing sent');
+
+  // the mirrored rules match the app's
+  const ref = '2026-03-10';
+  const cases = [{ rule: { every: 'days', n: 4 }, lastDone: '2026-03-01' }, { rule: { every: 'week', weekdays: ['Sat'] }, lastDone: '2026-03-07' },
+    { rule: { every: 'week', weekdays: ['Tue', 'Fri'] } }, { rule: { every: 'month', monthDay: 31 }, lastDone: '2026-01-31' },
+    { rule: { every: 'month', monthDay: 1 }, start: '2026-02-15' }, { rule: { every: 'days', n: 3 }, lastDone: '2026-03-01', snoozeUntil: '2026-03-12' }];
+  log(cases.every((c) => gas.dueDate_(c, ref) === R.dueDate(c, ref)), 'chore due dates match js/recurring.js');
+  let wk = true; for (let i = 0; i < 800; i += 3) { const d = D.addDays('2025-12-20', i); if (gas.isoWeekId_(d) !== D.isoWeekId(d)) wk = false; }
+  log(wk, 'ISO week ids match js/dates.js');
 } catch (e) { out.push('ERROR ' + e.stack); }
 document.getElementById('out').textContent = 'RESULTS\n' + out.join('\n') + '\nEND';
 </script></body></html>

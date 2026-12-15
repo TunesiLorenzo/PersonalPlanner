@@ -20,6 +20,10 @@ export function defaultDoc() {
       dayStartsAt: '04:00',
       defaultDayType: 'home',
       reviewDay: 'Sun',
+      // Phone reminders via ntfy, sent by the Apps Script (step 7). Times '' = off.
+      reminders: { enabled: false, server: 'https://ntfy.sh', topic: '', click: '',
+        morning: true, work: true, evening: '21:30', bedtime: '23:00', review: '19:00' },
+      timeZone: '',
       categories: [
         { id: 'work', name: 'Work', color: '#338ced', subs: [
           { id: 'research', name: 'Research' }, { id: 'writing', name: 'Writing' },
@@ -194,7 +198,8 @@ export function dirtyRecords() {
 
 // Merge a document from the server; clear dirty flags for records the server now has.
 export function applyRemote(remote, pushed) {
-  doc = mergeDocs(doc, migrate(remote));
+  remote = migrate(remote || {});
+  doc = mergeDocs(doc, remote);
   if (pushed) {
     for (const key of [...dirty]) {
       if (key === 'settings') {
@@ -206,6 +211,15 @@ export function applyRemote(remote, pushed) {
       const sent = pushed[col]?.[id];
       if (sent && (doc[col][id]?.updatedAt || 0) <= sent.updatedAt) dirty.delete(key);
     }
+  }
+  // Records still at their built-in defaults were never edited, so never pushed. Send the ones
+  // the server lacks (unchanged, updatedAt 0: any real edit still wins) so its copy is complete;
+  // the phone reminders in Apps Script read it.
+  if (remote) {
+    for (const col of ['templates', 'habits', 'recurring']) {
+      for (const id of Object.keys(doc[col])) if (!remote[col]?.[id]) dirty.add(`${col}/${id}`);
+    }
+    if (!remote.settings) dirty.add('settings');
   }
   persist();
   notify();

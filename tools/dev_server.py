@@ -57,6 +57,8 @@ class Handler(SimpleHTTPRequestHandler):
             return self.reply({"ok": False, "error": "bad request"})
         if body.get("key") != KEY:
             return self.reply({"ok": False, "error": "unauthorized"})
+        if body.get("action"):  # reminders run in the real Apps Script only
+            return self.reply({"ok": False, "error": "Reminders need the real Google Apps Script backend (the local mock only syncs)"})
         with LOCK:
             if body.get("reset"):  # dev only: start from an empty server
                 STORE.unlink(missing_ok=True)

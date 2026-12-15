@@ -51,6 +51,21 @@ async function call(cfg, changes) {
   return data;
 }
 
+// Ask the Apps Script to do something besides syncing (reminders: 'notify-test', 'reminders-preview').
+export async function callAction(action, extra = {}) {
+  const cfg = getConfig();
+  if (!cfg) throw new Error('Connect sync first (More → Sync): reminders are sent by your Google script');
+  const res = await fetch(cfg.url, {
+    method: 'POST', redirect: 'follow', headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+    body: JSON.stringify({ key: cfg.key, action, ...extra }),
+  }).catch(() => { throw new Error('Could not reach the sync server'); });
+  let data;
+  try { data = JSON.parse(await res.text()); } catch { throw new Error('Unexpected answer from the server. Is the script updated and redeployed?'); }
+  if (data.ok && data.doc) throw new Error('Your Google script is the old version: paste the new Code.gs, run setupReminders once, then deploy a new version');
+  if (!data.ok) throw new Error(data.error === 'unauthorized' ? 'Wrong sync key' : data.error === 'bad request' || !data.error ? 'Update the Google script (Code.gs) and deploy a new version' : data.error);
+  return data;
+}
+
 // Used by Settings before saving a new connection.
 export const testConnection = (cfg) => call(cfg, null);
 

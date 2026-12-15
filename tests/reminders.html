@@ -1,0 +1,70 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../css/app.css"></head><body>
+<script>if (!['localhost', '127.0.0.1'].includes(location.hostname)) { document.write('Tests only run locally: they wipe this browser\'s planner data.'); throw new Error('not local'); }</script>
+<div id="app"></div><pre id="out"></pre>
+<script type="module">
+// Step 7: reminders settings page + the server copy getting the default records.
+localStorage.clear();
+const out = []; const log = (ok, m) => out.push((ok ? 'PASS ' : 'FAIL ') + m);
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+const $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)];
+const btn = (txt, root = document) => [...root.querySelectorAll('button')].find(b => b.textContent.trim().startsWith(txt));
+const change = (el, v) => { if (el.type === 'checkbox') el.checked = v; else el.value = v; el.dispatchEvent(new Event('change', { bubbles: true })); };
+window.confirm = () => true;
+try {
+  const store = await import('../js/store.js'); const sync = await import('../js/sync.js');
+
+  // --- defaults reach the server ---
+  store.applyRemote({ schema: 3, tasks: {} }, null);
+  const d = store.dirtyRecords();
+  log(d.templates?.home?.updatedAt === 0 && d.habits?.exercise && d.recurring?.laundry && d.settings, 'records the server lacks are queued, unchanged');
+  store.applyRemote({ schema: 3, ...d }, d);
+  log(!store.hasDirty(), 'once the server has them, nothing is left to send');
+  store.put('habits', 'exercise', { name: 'Gym' });
+  const remoteOld = { schema: 3, ...d, habits: { ...d.habits, exercise: { ...d.habits.exercise } } };
+  store.applyRemote(remoteOld, null);
+  log(store.get('habits', 'exercise').name === 'Gym', 'a server default never overwrites a real edit');
+
+  // --- page ---
+  await import('../js/app.js'); await sleep(100);
+  location.hash = '#/more'; await sleep(100);
+  log(!!$('a[href="#/reminders"]') && !$('a[href="#/reminders"]').textContent.includes('(on)'), 'More links to reminders (off)');
+  location.hash = '#/reminders'; await sleep(100);
+  log($('h1').textContent === 'Reminders' && $$('.tab.on')[0]?.textContent.includes('More'), 'page opens under More');
+  change($('input[name=enabled]'), true); await sleep(60);
+  const r = () => store.getDoc().settings.reminders;
+  log(r().enabled && /^planner-[a-z2-9]{20}$/.test(r().topic) && $('[data-test=topic]').textContent === r().topic, 'enabling makes a long random topic and shows it');
+  log(store.getDoc().settings.timeZone === Intl.DateTimeFormat().resolvedOptions().timeZone && r().click.startsWith(location.origin), 'saves time zone and the app link');
+  log($('.privacy')?.textContent.includes('never contain habit names'), 'privacy note shown');
+  const topic = r().topic;
+  change($('input[name=enabled]'), false); await sleep(40); change($('input[name=enabled]'), true); await sleep(40);
+  log(r().topic === topic, 'turning off and on keeps the topic');
+
+  change($('input[name=morning]'), false); await sleep(40);
+  log(r().morning === false && r().work === true, 'morning summary off');
+  const row = (name) => $$('.time-row').find((x) => x.querySelector(`input[name=${name}]`) || x.textContent.includes(name === 'bedtime' ? 'Wind down' : name === 'evening' ? 'Evening' : 'Weekly'));
+  change(row('bedtime').querySelector('input[type=checkbox]'), false); await sleep(40);
+  log(r().bedtime === '' && !$('input[name=bedtime]'), 'bedtime off: no time field');
+  change(row('bedtime').querySelector('input[type=checkbox]'), true); await sleep(40);
+  change($('input[name=bedtime]'), '22:45'); await sleep(40);
+  log(r().bedtime === '22:45', 'bedtime on at 22:45');
+
+  const items = () => $$('.remind-list li');
+  log(items().length === 2 && items()[0].textContent.includes('19:00'), 'routine items with a time are listed');
+  change(items()[0].querySelector('input[type=checkbox]'), true); await sleep(40);
+  log(store.get('habits', 'exercise').remind === true && !!items()[0].querySelector('.small-input'), 'remind toggle + text field');
+  change(items()[0].querySelector('.small-input'), '  Move a bit  '); await sleep(40);
+  log(store.get('habits', 'exercise').remindText === 'Move a bit', 'own notification text saved');
+
+  log(btn('Send test').disabled, 'test needs sync');
+  sync.setConfig({ url: location.origin + '/mock-sync', key: 'dev' }); await sleep(60);
+  btn('Send test').click(); await sleep(1500);
+  log($('.error-text')?.textContent.includes('real Google Apps Script'), 'mock server explains reminders need the real script');
+
+  btn('New random topic').click(); await sleep(40);
+  log(r().topic !== topic && r().topic.startsWith('planner-'), 'new random topic');
+  location.hash = '#/more'; await sleep(100);
+  log($('a[href="#/reminders"]').textContent.includes('(on)'), 'More shows reminders on');
+  sync.setConfig(null);
+} catch (e) { out.push('ERROR ' + e.stack); }
+document.getElementById('out').textContent = 'RESULTS\n' + out.join('\n') + '\nEND';
+</script></body></html>

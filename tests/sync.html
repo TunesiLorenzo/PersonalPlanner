@@ -30,7 +30,8 @@ try {
     m.setHabit(m.today(), 'drink', 'clean');
     store.put('settings', null, { wakeTime: '07:15' });`);
   log((await run('A', `return sync.syncStatus().state`)) === 'off', 'A: sync off before connecting');
-  await run('A', `sync.setConfig({ url: '${URL_A}', key: 'dev' }); await sync.syncNow();`);
+  // second round: the server lacked the built-in defaults, so A sends them (store.applyRemote)
+  await run('A', `sync.setConfig({ url: '${URL_A}', key: 'dev' }); await sync.syncNow(); await sync.syncNow();`);
   const stA = await run('A', `return [sync.syncStatus().state, store.hasDirty()]`);
   log(stA[0] === 'ok' && stA[1] === false, 'A: first sync ok, nothing left dirty');
 
@@ -42,7 +43,8 @@ try {
     f.elements.url.value = '${URL_B}'; f.elements.key.value = 'nope'; f.requestSubmit(); await sleep(300);`);
   log((await run('B', `return document.querySelector('.error-text')?.textContent`)) === 'Wrong sync key', 'B: wrong key shows error');
   await run('B', `const f = document.querySelector('input[name=url]').form;
-    f.elements.key.value = 'dev'; f.requestSubmit(); await sleep(600);`);
+    f.elements.key.value = 'dev'; f.requestSubmit();
+    for (let i = 0; i < 60 && sync.syncStatus().state !== 'ok'; i++) await sleep(100); /* incl. the round that fills in defaults */`);
   const b1 = await run('B', `return { titles: store.list('tasks').map(t => t.title).sort(), wake: store.getDoc().settings.wakeTime,
     drink: m.habitEntry(m.today(), 'drink')?.status, cats: m.categories().length, state: sync.syncStatus().state,
     shown: document.querySelector('.sync-state').textContent }`);
