@@ -13,8 +13,8 @@ A personal routine & task planner. It's an installable web app (PWA) for phone a
 | 3 | Editable day templates + custom day types (Rest day default for weekends) | ✅ done |
 | 4 | Recurring needs (chores & bills); routine items done several times a day, partial completion, optional bad-day minimum | ✅ done |
 | 5 | Habits & streaks | mostly done in 2b (streaks, never-miss-twice) |
-| 6 | Weekly review | ⏳ next |
-| 7 | ntfy reminders | — |
+| 6 | Weekly review: look back, clear the inbox, plan the days, weekly priorities | ✅ done |
+| 7 | ntfy reminders | ⏳ next |
 
 The backlog of parked features is in [BACKLOG.md](BACKLOG.md).
 
@@ -43,6 +43,7 @@ Start `python tools/dev_server.py 8765`, then open each page in a browser. Resul
 | http://127.0.0.1:8765/tests/templates.html | Template editor, weekday defaults, custom day types, fallbacks |
 | http://127.0.0.1:8765/tests/routine.html | Counted routine items, Partly, no bad-day minimum, partial in streaks/charts, habit editor |
 | http://127.0.0.1:8765/tests/recurring.html | Repeat rules (every N days, weekdays, monthly incl. short months), snooze, Today/Week/Log, editor, sync merge |
+| http://127.0.0.1:8765/tests/review.html | Which week is planned, when the review is due, look-back numbers, the 5-step walk-through, priorities on Today/Week |
 | http://127.0.0.1:8765/tests/progress.html | Streak maths, Overview charts, Log search/undo, Today ring + celebrations, colour migration |
 | http://127.0.0.1:8765/tests/reload.html | Data survives a reload |
 | http://127.0.0.1:8765/tests/apps-script.html | The real `apps-script/Code.gs`, run against fake Google services |
@@ -60,7 +61,7 @@ The tests wipe the planner data in the browser they run in. That's why they refu
 ### Data model
 
 ```
-settings   { wakeTime, dayStartsAt, defaultDayType,
+settings   { wakeTime, dayStartsAt, defaultDayType, reviewDay: "Fri"|"Sat"|"Sun"|"Mon",
              categories: [{ id, name, color, subs: [{ id, name }] }] }
 templates  { uni|home|rest|<id>: { name, short, order, days:["Sat",…], startWork, stopWork, blocks:[{start,end,label,note}] } }
 days       { "YYYY-MM-DD": { type, top3:[taskId], mustDo, startBy, stopAt } }   only fields you changed; the rest comes from the template
@@ -74,7 +75,8 @@ habits     { id: { name, kind: "build"|"avoid", order, archived, showOnToday,
                    avoid: countable, unit
                    builtin?: "wake"|"top3" } }
 habitLog   { "YYYY-MM-DD|habitId": { status: "full"|"min"|"partial"|"miss" | "clean"|"slip", count? } }
-weeks      { "YYYY-Www": { uniDays:["Tue","Thu"], priorities[], reviewedAt } }      step 6
+weeks      { "YYYY-Www": { priorities:[{ id, text, taskId?, done }], good, hard, reviewedAt } }
+             (older data may hold uniDays:["Tue",…]; still honoured)
 ```
 
 `schema` is 3. Older data (step 1 flat tags and hard-coded habits; step 1b pastel colours) is upgraded automatically when it loads (`migrate()` in [js/store.js](js/store.js)).
@@ -118,6 +120,16 @@ Each **day type** is a template with:
 There are three built-in day types: **University**, **Home**, and **Rest**. Rest is the default for Sat and Sun and has no work window. You can reset the built-in ones. **Duplicate** creates a new day type, for example *Conference day*, which you can delete later.
 
 **Which template a day uses:** the type you picked for that day (on Today or in Week), then the weekly review's university days, then the weekday default, then the default in Settings. If a type is deleted, any days using it fall back to the next rule.
+
+### Weekly review (Week → Week priorities, or the banner on Today)
+About ten minutes, five steps:
+1. **Look back** at the 7 days before the planned week: tasks done (vs the week before), must-do days, chores, how often each routine item was kept, cut-back clean/slip counts, where the done tasks went. Two optional notes: *what went well*, *what got in the way*.
+2. **Clear the inbox:** give each inbox task (and anything that slipped past its day) a place: today / Monday, this week, a day, *Keep* in the inbox for later, or ✕.
+3. **Plan the days:** pick Uni / Home / Rest (or your own types) for each day; each row shows the work window, planned tasks, hard deadlines and chores due.
+4. **Priorities:** up to three for the week. Type them, or tap a suggestion (hard deadlines first, then this week's tasks). A priority made from a task is ticked when the task is done.
+5. **Done:** a summary and *Finish review*.
+
+From Friday on, the review plans **next** week; Monday to Thursday it plans the current one. Today shows a reminder from your review day (More → Settings, default Sunday) until Wednesday of the planned week, or until you finish. The priorities then show on Today and at the top of Week.
 
 ### Progress tab
 - **Overview:**

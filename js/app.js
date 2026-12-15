@@ -10,6 +10,7 @@ import { hideTip } from './charts.js';
 import { SettingsView } from './views/settings.js';
 import { TemplatesView } from './views/templates.js';
 import { RecurringView } from './views/recurring.js';
+import { ReviewView } from './views/review.js';
 import { startSync, syncSubscribe } from './sync.js';
 
 const Progress = () => html`<${ProgressShell} route=${route()} />`;
@@ -25,6 +26,7 @@ const ROUTES = {
   more: { label: 'More', icon: '⋯', view: SettingsView },
   templates: { view: TemplatesView, tab: 'more' },
   recurring: { view: RecurringView, tab: 'week' },
+  review: { view: ReviewView, tab: 'week' },
 };
 const TABS = Object.entries(ROUTES).filter(([, x]) => x.label);
 

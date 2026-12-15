@@ -52,7 +52,7 @@ try {
   await import('../js/app.js'); await sleep(100);
 
   // Today: banner + ring
-  log(!!$('.banner') && $('.banner').textContent.includes('Exercise + stretch'), 'never-miss-twice banner for exercise');
+  log(!!$('.banner:not(.review-banner)') && $('.banner:not(.review-banner)').textContent.includes('Exercise + stretch'), 'never-miss-twice banner for exercise');
   const ringBefore = $('.ring-text')?.textContent;
   const a = m.addTask({ title: 'Must do thing', when: t }); m.addToTop3(t, a); await sleep(50);
   log($('.ring-text').textContent !== ringBefore && /^0\/\d+$/.test($('.ring-text').textContent), 'ring counts the new top-3 task: ' + $('.ring-text').textContent);
@@ -61,7 +61,7 @@ try {
   log($('.ring-text').textContent.startsWith('1/'), 'ring advanced');
   const exRow = $$('.check-row').find(r => r.textContent.includes('Exercise + stretch'));
   btn('Done', exRow).click(); await sleep(50);
-  log(!$('.banner'), 'banner disappears once exercise is done today');
+  log(!$('.banner:not(.review-banner)'), 'banner disappears once exercise is done today');
 
   // Overview
   location.hash = '#/progress'; await sleep(120);

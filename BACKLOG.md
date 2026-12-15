@@ -24,3 +24,4 @@ Parked on purpose. Add ideas here instead of building them.
 - Recurring: "every N weeks" / "every N months" rules, and a per-item reminder time (with step 7)
 - Recurring: amount for bills (to chart spending) and a streak / "on time" rate per chore
 - Counted routine items: log the time of each tap (e.g. water spread through the day)
+- Weekly review: history of past reviews (notes + priorities kept), "carry over unfinished priorities" button

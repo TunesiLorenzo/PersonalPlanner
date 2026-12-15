@@ -470,3 +470,42 @@ button:active:not(:disabled) { transform: scale(0.97); }
 .counter.s-full .count-num { color: var(--accent); font-weight: 600; }
 @media (prefers-reduced-motion: no-preference) { .count-dots .dot.on { animation: dot-pop 0.25s ease-out; } }
 @keyframes dot-pop { 0% { transform: scale(0.6); } 70% { transform: scale(1.2); } 100% { transform: scale(1); } }
+
+/* ---------- Step 6: weekly review ---------- */
+.steps { list-style: none; margin: 0 0 14px; padding: 0; display: flex; gap: 4px; }
+.steps li { flex: 1; min-width: 0; }
+.step { width: 100%; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 6px 2px; border: 0; background: none; color: var(--muted); cursor: pointer; font-size: 12px; }
+.step-n { width: 26px; height: 26px; border-radius: 50%; display: grid; place-items: center; border: 1px solid var(--border); background: var(--surface); font-variant-numeric: tabular-nums; transition: background 0.2s, border-color 0.2s; }
+.step.past .step-n { background: color-mix(in srgb, var(--accent) 22%, var(--surface)); border-color: color-mix(in srgb, var(--accent) 50%, var(--border)); color: var(--accent); }
+.step.on { color: var(--text); }
+.step.on .step-n { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); font-weight: 600; }
+.step-label { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 100%; }
+.review-nav { margin-top: 16px; justify-content: flex-start; }
+.review-nav .btn.primary { flex: 1; }
+.kept-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 10px; }
+.kept-list li { display: grid; grid-template-columns: minmax(0, 1.3fr) 1fr 5.2em; align-items: center; gap: 10px; }
+.kept-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.kept-list li:has(> .muted) { grid-template-columns: 1fr auto; }
+.meter { height: 8px; border-radius: 4px; background: var(--surface-2); overflow: hidden; }
+.meter > span { display: block; height: 100%; border-radius: 4px; background: var(--heat-full); transition: width 0.4s ease-out; }
+.kept-num { text-align: right; font-variant-numeric: tabular-nums; color: var(--muted); font-size: 13px; white-space: nowrap; }
+textarea { width: 100%; font: inherit; color: var(--text); background: var(--surface-2); border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; resize: vertical; }
+textarea:focus { outline: none; border-color: var(--accent); }
+.all-clear { text-align: center; color: var(--accent); padding: 14px 0 4px; }
+.plan-days { list-style: none; margin: 0; padding: 0; }
+.plan-day { padding: 10px 0; border-top: 1px solid var(--border); }
+.plan-day:first-child { border-top: 0; padding-top: 0; }
+.plan-day.past { opacity: 0.55; }
+.plan-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.plan-head strong { white-space: nowrap; }
+.plan-head .seg { flex: 0 1 auto; }
+.plan-meta { display: flex; flex-wrap: wrap; gap: 4px 12px; margin-top: 6px; }
+.prio-n { display: inline-grid; place-items: center; width: 20px; height: 20px; border-radius: 50%; margin-right: 8px; font-size: 12px; background: var(--surface-2); color: var(--muted); vertical-align: 1px; }
+.chips.suggest .chip-btn { border-left: 3px solid var(--c); text-align: left; }
+.plan-strip { font-size: 14px; color: var(--muted); margin: 0 0 8px; }
+.finish-btn { width: 100%; padding: 14px; font-size: 16px; margin-top: 4px; }
+a.banner { display: block; color: var(--text); text-decoration: none; }
+.review-card.due { border-color: color-mix(in srgb, var(--accent) 45%, var(--border)); }
+.review-card .btn.primary { display: block; text-align: center; text-decoration: none; margin-top: 10px; }
+.review-banner { background: color-mix(in srgb, var(--accent) 10%, var(--surface)); border-color: color-mix(in srgb, var(--accent) 40%, var(--border)); }
+.review-banner strong { color: var(--accent); }

@@ -2,9 +2,10 @@ import { html, useState } from '../vendor/preact-htm.js';
 import { getDoc, put, importDoc, uid } from '../store.js';
 import { categories, saveCategories, countTasksInCategory, PALETTE, typeOptions } from '../model.js';
 import { Segmented, showToast } from '../ui.js';
+import { REVIEW_DAYS } from '../review.js';
 import { getConfig, setConfig, testConnection, syncNow, syncStatus, describeStatus } from '../sync.js';
 
-export const APP_VERSION = '0.4.0';
+export const APP_VERSION = '0.5.0';
 
 export function SettingsView() {
   const s = getDoc().settings;
@@ -36,6 +37,9 @@ export function SettingsView() {
         <label>Day starts at<input type="time" value=${s.dayStartsAt} onChange=${(e) => set({ dayStartsAt: e.currentTarget.value })} /></label>
       </div>
       <p class="muted small">Before "day starts at", the app still shows the previous day, so late nights don't flip the date.</p>
+      <label>Weekly review day <span class="muted">(Today reminds you from then until it's done)</span></label>
+      <${Segmented} small value=${s.reviewDay || 'Sun'} onChange=${(v) => v && set({ reviewDay: v })}
+        options=${REVIEW_DAYS.map((d) => ({ v: d, label: d }))} />
       <label>Default day type <span class="muted">(for weekdays no template claims)</span></label>
       <${Segmented} small value=${s.defaultDayType} onChange=${(v) => v && set({ defaultDayType: v })}
         options=${typeOptions(true)} />

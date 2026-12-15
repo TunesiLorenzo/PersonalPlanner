@@ -12,6 +12,9 @@ import { streaks, missedYesterday, dayProgress } from '../stats.js';
 import { Ring } from '../charts.js';
 import { dueNow, doneOnDate } from '../recurring.js';
 import { RecurringRow } from './recurring.js';
+import { PriorityList } from './review.js';
+import { reviewDue, reviewTarget, priorities } from '../review.js';
+import { weekStart } from '../dates.js';
 
 export function TodayView() {
   const date = today();
@@ -30,6 +33,8 @@ export function TodayView() {
   const due = dueNow(date);
   const dueIds = new Set(due.map((r) => r.id));
   const chores = [...due, ...doneOnDate(date).filter((r) => !dueIds.has(r.id))];
+  const mon = weekStart(date);
+  const showReview = reviewDue(date);
 
   return html`
     <header class="page-head">
@@ -52,6 +57,11 @@ export function TodayView() {
         ${h.minimum && !h.noMin ? html` Even the bad-day minimum counts today: ${h.minimum}.` : ' Do any version of it today.'}
       </div>`)}
 
+    ${showReview && html`
+      <a class="banner review-banner" href="#/review">
+        <strong>Weekly review.</strong> Ten minutes to look back and plan ${reviewTarget(date) > mon ? 'next week' : 'this week'}. →
+      </a>`}
+
     <${RoutineCard} title="Morning" items=${morning} date=${date} />
 
     <${WorkWindow} info=${info} date=${date} />
@@ -72,6 +82,12 @@ export function TodayView() {
           + ${info.top3.length === 0 ? 'Pick your must-do' : `Pick task ${info.top3.length + 1} of 3`}
         </button>`}
     </section>
+
+    ${priorities(mon).length > 0 && html`
+      <section class="card">
+        <div class="card-head"><h2>This week</h2><a class="link-btn small" href="#/week">Week</a></div>
+        <${PriorityList} mon=${mon} />
+      </section>`}
 
     ${deadlines.length > 0 && html`
       <section class="card">

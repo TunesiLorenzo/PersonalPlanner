@@ -1,0 +1,122 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../css/app.css"></head><body>
+<script>if (!['localhost', '127.0.0.1'].includes(location.hostname)) { document.write('Tests only run locally: they wipe this browser\'s planner data.'); throw new Error('not local'); }</script>
+<div id="app"></div><pre id="out"></pre>
+<script type="module">
+// Step 6: weekly review.
+localStorage.clear();
+const out = []; const log = (ok, m) => out.push((ok ? 'PASS ' : 'FAIL ') + m);
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+const $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)];
+const btn = (txt, root = document) => [...root.querySelectorAll('button')].find(b => b.textContent.trim().startsWith(txt));
+const card = (title) => $$('.card').find((c) => c.querySelector('h2')?.textContent === title);
+window.confirm = () => true;
+try {
+  const store = await import('../js/store.js'); const m = await import('../js/model.js'); const W = await import('../js/review.js');
+  const D = await import('../js/dates.js');
+
+  // --- which week, and when it's due (fixed dates: Mon 2026-12-21) ---
+  log(W.reviewTarget('2026-12-18') === '2026-12-21' && W.reviewTarget('2026-12-20') === '2026-12-21', 'Fri/Sun plan next week');
+  log(W.reviewTarget('2026-12-21') === '2026-12-21' && W.reviewTarget('2026-12-17') === '2026-12-14', 'Mon–Thu plan the current week');
+  log(!W.reviewDue('2026-12-19') && W.reviewDue('2026-12-20') && W.reviewDue('2026-12-23') && !W.reviewDue('2026-12-24'), 'review day Sun: due Sun → Wed');
+  store.put('settings', null, { reviewDay: 'Fri' });
+  log(W.reviewDue('2026-12-18') && !W.reviewDue('2026-12-17'), 'review day Fri: due from Friday');
+  store.put('settings', null, { reviewDay: 'Sun' });
+  W.finishReview('2026-12-21');
+  log(!W.reviewDue('2026-12-20') && store.get('weeks', '2026-W52').reviewedAt > 0, 'finished review is not due; stored on the ISO week');
+  const lb = W.lookbackDates('2026-12-21', '2026-12-20');
+  log(lb.length === 7 && lb[0] === '2026-12-14' && lb[6] === '2026-12-20', 'look back = the 7 days before');
+  log(W.lookbackDates('2026-12-21', '2026-12-16').length === 3, 'look back stops at today');
+
+  // --- summary ---
+  const t = m.today(), mon = W.reviewTarget(t), dates = W.lookbackDates(mon, t);
+  const at = (d, h = 12) => { const x = D.parse(d); x.setHours(h); return x.getTime(); };
+  const mk = (title, d, extra = {}) => { const id = m.addTask({ title, when: d, ...extra }); store.put('tasks', id, { done: true, doneAt: at(d) }); return id; };
+  mk('Old 1', dates[0], { category: 'work' }); mk('Old 2', dates[1], { category: 'work' }); mk('Old 3', dates[1], { category: 'chore' });
+  mk('Before', D.addDays(dates[0], -7));
+  dates.forEach((d, i) => m.setHabit(d, 'exercise', i % 2 ? 'full' : 'miss'));
+  m.setHabit(dates[0], 'drink', 'slip', { count: 2 }); m.setHabit(dates[1], 'drink', 'clean');
+  const s = W.weekSummary(dates, t);
+  const ex = s.build.find((x) => x.h.id === 'exercise');
+  log(s.tasks === 3 && s.tasksPrev === 1, 'tasks done this week vs the week before');
+  log(s.byCat[0].id === 'work' && s.byCat[0].n === 2, 'done by category');
+  log(ex && ex.r.total === dates.length && ex.r.good === Math.floor(dates.length / 2), 'routine kept per habit');
+  const dr = s.avoid.find((x) => x.h.id === 'drink');
+  log(dr.clean === 1 && dr.slip === 1, 'cut-back clean/slip counts');
+
+  // --- priorities ---
+  const T = m.addTask({ title: 'Send chapter draft', when: 'week' });
+  log(W.addPriority(mon, 'Gym twice') && W.addPriority(mon, 'x', T) && !W.addPriority(mon, 'again', T), 'priorities: free text, linked task, no duplicate link');
+  const linked = W.priorities(mon).find((p) => p.taskId === T);
+  m.toggleDone(store.get('tasks', T));
+  log(W.priorityDone(linked), 'linked priority follows its task');
+  m.toggleDone(store.get('tasks', T));
+  W.addPriority(mon, 'Third');
+  log(!W.addPriority(mon, 'Fourth') && W.priorities(mon).length === 3, 'max three');
+  W.removePriority(mon, W.priorities(mon).find((p) => p.text === 'Third').id);
+  W.removePriority(mon, W.priorities(mon).find((p) => p.text === 'Gym twice').id);
+  log(W.priorities(mon).length === 1, 'remove');
+
+  // --- the walk-through ---
+  const inA = m.addTask({ title: 'Inbox A' }), inB = m.addTask({ title: 'Inbox B' }), inC = m.addTask({ title: 'Inbox C' });
+  const late = m.addTask({ title: 'Late one', when: D.addDays(t, -2) });
+  const hard = m.addTask({ title: 'Grant report', when: 'inbox', due: D.addDays(mon, 2), dueKind: 'hard' });
+  const dueBefore = W.reviewDue(t);
+  await import('../js/app.js'); await sleep(120);
+  log(!!$('.review-banner') === dueBefore, `Today review banner matches reviewDue (${dueBefore})`);
+  if (mon === D.weekStart(t)) log(card('This week')?.textContent.includes('Send chapter draft'), 'Today lists this week\'s priorities');
+
+  location.hash = '#/review'; await sleep(120);
+  log($('h1').textContent === 'Week of ' + D.shortDate(mon) && $$('.step').length === 5 && $$('.tab.on')[0]?.textContent.includes('Week'), 'review page: 5 steps, Week tab lit');
+  log($('#app').textContent.includes('Tasks done') && !!card('Routine') && !!card('Cutting back'), 'step 1 shows the look back');
+  const ta = $('textarea[name=good]'); ta.value = 'Wrote every morning'; ta.dispatchEvent(new Event('change', { bubbles: true })); await sleep(30);
+  log(W.weekRec(mon).good === 'Wrote every morning', 'reflection saved on the week');
+
+  btn('Next: Inbox').click(); await sleep(80);
+  const row = (title) => [...$$('li.task')].find((li) => li.querySelector('.task-title')?.textContent === title);
+  log(!!row('Late one') && !!card('Slipped past their day'), 'slipped tasks listed');
+  btn('Week', row('Inbox A')).click(); await sleep(40);
+  btn('Keep', row('Inbox B')).click(); await sleep(40);
+  btn('✕', row('Inbox C')).click(); await sleep(40);
+  log(store.get('tasks', inA).when === 'week' && store.get('tasks', inB).when === 'inbox' && !store.get('tasks', inC), 'Week / Keep / delete');
+  btn('Inbox', row('Late one')).click(); await sleep(40);
+  log(store.get('tasks', late).when === 'inbox' && !!row('Late one'), 'slipped task can go back to the inbox (and is then sorted)');
+  btn('Keep', row('Late one')).click(); await sleep(40);
+  btn('Keep', row('Grant report')).click(); await sleep(40);
+  log(!!$('.all-clear') && card('Inbox').textContent.includes('3 kept'), 'inbox sorted');
+
+  btn('Next: Days').click(); await sleep(80);
+  const days = $$('.plan-day');
+  log(days.length === 7, 'seven days to plan');
+  btn('Uni', days[0]).click(); await sleep(40);
+  log(m.dayType(mon) === 'uni' && $$('.plan-day')[0].textContent.includes('09:00–17:00'), 'picking Uni sets the day type and shows its work window');
+  log($$('.plan-day')[2].textContent.includes('Hard: Grant report'), 'hard deadline shown on its day');
+
+  btn('Next: Priorities').click(); await sleep(80);
+  const inp = $('input[name=priority]'); inp.value = 'Two gym sessions'; inp.form.requestSubmit(); await sleep(50);
+  log(W.priorities(mon).some((p) => p.text === 'Two gym sessions'), 'type a priority');
+  const sug = btn('⚑ Grant report');
+  log(!!sug, 'hard deadline suggested first');
+  sug.click(); await sleep(50);
+  log(W.priorities(mon).length === 3 && !$('input[name=priority]'), 'three priorities: input hides');
+  btn('Remove priority', $('.priorities')) || $('.priorities [aria-label="Remove priority"]').click(); await sleep(40);
+  log(W.priorities(mon).length === 2, 'remove from the list');
+
+  btn('Next: Done').click(); await sleep(80);
+  log($('.plan-strip')?.textContent.startsWith('Mon Uni'), 'summary shows the week');
+  btn('Finish review').click(); await sleep(900);
+  log(W.weekRec(mon).reviewedAt > 0 && location.hash === '#/week', 'finish stores the review and opens Week');
+  if (mon === D.weekStart(t)) {
+    const rc = card('Week priorities');
+    log(rc && rc.querySelectorAll('.priorities li').length === 2 && !rc.querySelector('a.btn.primary'), 'Week shows priorities, no review prompt');
+    const li = [...rc.querySelectorAll('li')].find((x) => x.textContent.includes('Grant report'));
+    li.querySelector('.check').click(); await sleep(50);
+    log(store.get('tasks', hard).done, 'ticking a linked priority completes the task');
+  }
+  location.hash = '#/today'; await sleep(100);
+  log(!$('.review-banner'), 'no banner after the review');
+  location.hash = '#/more'; await sleep(100);
+  btn('Fri').click(); await sleep(30);
+  log(store.getDoc().settings.reviewDay === 'Fri', 'review day setting');
+} catch (e) { out.push('ERROR ' + e.stack); }
+document.getElementById('out').textContent = 'RESULTS\n' + out.join('\n') + '\nEND';
+</script></body></html>

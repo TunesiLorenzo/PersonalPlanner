@@ -19,6 +19,7 @@ export function defaultDoc() {
       wakeTime: '07:30',
       dayStartsAt: '04:00',
       defaultDayType: 'home',
+      reviewDay: 'Sun',
       categories: [
         { id: 'work', name: 'Work', color: '#338ced', subs: [
           { id: 'research', name: 'Research' }, { id: 'writing', name: 'Writing' },

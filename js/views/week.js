@@ -5,6 +5,9 @@ import { weekDates, shortDate, isDate, isoWeekId, daysBetween } from '../dates.j
 import { TaskRow, SmartActions, Segmented } from '../ui.js';
 import { dueNow, dueWithin } from '../recurring.js';
 import { RecurringRow, editRecurring } from './recurring.js';
+import { PriorityList } from './review.js';
+import { reviewDue, reviewTarget, weekRec, priorities } from '../review.js';
+import { weekStart } from '../dates.js';
 
 export function WeekView() {
   const t0 = today();
@@ -20,6 +23,8 @@ export function WeekView() {
       <div><div class="eyebrow">This week · ${isoWeekId(t0).split('-')[1]}</div>
       <h1>${shortDate(dates[0])} – ${shortDate(lastDay)}</h1></div>
     </header>
+
+    <${ReviewCard} />
 
     <section class="card">
       <div class="card-head"><h2>This week</h2><span class="muted small">no day yet</span></div>
@@ -55,4 +60,21 @@ export function WeekView() {
         <ul class="tasks">${later.map((t) => html`<${TaskRow} t=${t} showWhen><${SmartActions} t=${t} /><//>`)}</ul>
       </section>`}
   `;
+}
+
+// Weekly priorities + the way into the weekly review.
+function ReviewCard() {
+  const t = today();
+  const mon = weekStart(t);
+  const target = reviewTarget(t);
+  const due = reviewDue(t);
+  const list = priorities(mon);
+  const reviewed = weekRec(mon).reviewedAt;
+  return html`
+    <section class="card review-card ${due ? 'due' : ''}">
+      <div class="card-head"><h2>Week priorities</h2>
+        ${!due && html`<a class="link-btn small" href="#/review">${reviewed || list.length ? 'Review' : 'Plan the week'}</a>`}</div>
+      ${list.length ? html`<${PriorityList} mon=${mon} />` : html`<p class="muted small">None set. The weekly review helps you pick up to three.</p>`}
+      ${due && html`<a class="btn primary wide" href="#/review">Weekly review${target > mon ? ': plan next week' : ''} →</a>`}
+    </section>`;
 }
