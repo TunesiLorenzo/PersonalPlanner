@@ -1,0 +1,109 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../css/app.css"></head><body>
+<script>if (!['localhost', '127.0.0.1'].includes(location.hostname)) { document.write('Tests only run locally: they wipe this browser\'s planner data.'); throw new Error('not local'); }</script>
+<div id="app"></div><pre id="out"></pre>
+<script type="module">
+// Seed step-1 style data to test the migration.
+localStorage.clear();
+localStorage.setItem('planner.v1.doc', JSON.stringify({ schema: 1,
+  settings: { wakeTime: '08:00', dayStartsAt: '04:00', defaultDayType: 'home', tags: ['paper'], updatedAt: 5 },
+  habits: { move: { id: 'move', name: 'Morning movement', updatedAt: 0 } },
+  tasks: { old1: { id: 'old1', title: 'Old paper task', tag: 'paper', when: 'inbox', done: false, updatedAt: 5 } },
+  templates: {}, days: {}, recurring: {}, habitLog: {}, weeks: {} }));
+
+const out = []; const log = (ok, m) => out.push((ok ? 'PASS ' : 'FAIL ') + m);
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+const $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)];
+const btn = (txt, root = document) => [...root.querySelectorAll('button')].find(b => b.textContent.trim().startsWith(txt));
+const type = (el, v) => { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); };
+window.confirm = () => true; window.prompt = () => 'Drafting';
+try {
+  await import('../js/app.js'); await sleep(100);
+  const store = await import('../js/store.js'); const m = await import('../js/model.js'); const D = await import('../js/dates.js');
+  // migration
+  log(store.getDoc().settings.wakeTime === '08:00' && m.categories().length === 4, 'migration keeps settings, adds categories');
+  const old = store.get('tasks', 'old1');
+  log(old.category === 'work' && old.sub === 'writing' && !old.tag, 'old tag mapped to Work · Writing');
+  log(!store.get('habits', 'move') && !!store.get('habits', 'exercise'), 'old hard-coded habit replaced');
+
+  // quick add with #sub
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'n', bubbles: true })); await sleep(50);
+  type($('.sheet .big-input'), 'Make armour #cosplay'); await sleep(20);
+  $('.sheet form').requestSubmit(); await sleep(50);
+  let t = store.list('tasks').find(x => x.title === 'Make armour');
+  log(t && t.category === 'hobby' && t.sub === 'cosplay', '#cosplay resolves to Hobby · Cosplay');
+  log(JSON.stringify(m.parseQuick('Fix #unknown thing #work/research')) === '{"title":"Fix #unknown thing","category":"work","sub":"research"}', 'unknown #word kept, #cat/sub parsed');
+
+  // quick add with picker + hard deadline
+  document.dispatchEvent(new KeyboardEvent('keydown', { key: 'n', bubbles: true })); await sleep(50);
+  type($('.sheet .big-input'), 'Submit grant report'); await sleep(20);
+  btn('Work', $('.sheet')).click(); await sleep(30);
+  btn('Admin', $('.sheet')).click(); await sleep(30);
+  btn('+ deadline', $('.sheet')).click(); await sleep(30);
+  const d0 = m.today();
+  type($('.sheet input[type=date]'), D.addDays(d0, -1)); await sleep(30);
+  btn('Hard', $('.sheet')).click(); await sleep(30);
+  $('.sheet form').requestSubmit(); await sleep(50);
+  t = store.list('tasks').find(x => x.title === 'Submit grant report');
+  log(t && t.category === 'work' && t.sub === 'admin' && t.dueKind === 'hard' && t.due === D.addDays(d0, -1), 'picker + hard deadline saved');
+  log(m.deadlineState(t) === 'hard-over', 'hard overdue state');
+
+  // flexible slipped deadline -> postpone
+  const wall = m.addTask({ title: 'Paint the wall', category: 'chore', sub: 'home', due: D.addDays(d0, -2), dueKind: 'flex', when: D.addDays(d0, -2) });
+  location.hash = '#/today'; await sleep(80);
+  const dlCard = $$('.card').find(c => c.textContent.includes('Deadlines'));
+  log(dlCard && dlCard.textContent.includes('Submit grant report') && dlCard.textContent.includes('Paint the wall'), 'Today shows deadlines card');
+  log(!!dlCard.querySelector('.dl-bad') && !!dlCard.querySelector('.dl-warn'), 'hard overdue red, flex slipped amber');
+  const wallRow = [...dlCard.querySelectorAll('.task')].find(li => li.textContent.includes('Paint the wall'));
+  btn('Weekend', wallRow).click(); await sleep(50);
+  t = store.get('tasks', wall);
+  log(t.due === m.nextWeekend(d0) && t.when === t.due && t.postponed === 1 && D.weekday(t.due) === 6, 'postpone to weekend: ' + t.due);
+  log($('.task[style*="--c"]') !== null, 'category colour stripe applied');
+
+  // All open view
+  location.hash = '#/inbox'; await sleep(80);
+  btn('All open').click(); await sleep(50);
+  const heads = $$('.card h2').map(h => h.textContent);
+  log(heads.includes('Overdue') && heads.includes('No deadline'), 'All open groups: ' + heads.join(','));
+  btn('Hobby', $('.chips.filter')).click(); await sleep(50);
+  log($$('.task').length === 1 && $('.task').textContent.includes('Make armour'), 'category filter works');
+
+  // Habits: routine from editable habits
+  location.hash = '#/today'; await sleep(80);
+  const txt = $('#app').textContent;
+  log(txt.includes('Exercise + stretch') && !txt.includes('Morning walk / movement'), 'evening routine shows editable exercise habit');
+  log(txt.includes('Woke up by 08:00?'), 'wake uses settings time');
+  log(txt.includes('Oversnacking') && txt.includes('Drinking') && !txt.includes('Porn'), 'check-in shows avoid habits, private one hidden');
+  const drinkRow = $$('.check-row').find(r => r.textContent.includes('Drinking'));
+  btn('Slipped', drinkRow).click(); await sleep(50);
+  btn('+', $$('.check-row').find(r => r.textContent.includes('Drinking')).querySelector('.stepper')).click(); await sleep(50);
+  log(m.habitEntry(d0, 'drink')?.count === 2, 'avoid habit slip with count');
+
+  // Habits tab: add a new routine item
+  location.hash = '#/habits'; await sleep(80);
+  log($('#app').textContent.includes('Porn'), 'private habit visible in Habits tab');
+  btn('+ Add routine item').click(); await sleep(50);
+  type($('.sheet input'), 'Read fiction'); await sleep(20);
+  btn('Sat', $('.sheet')).click(); btn('Sun', $('.sheet')).click(); await sleep(20);
+  $('.sheet form').requestSubmit(); await sleep(50);
+  const rf = store.list('habits').find(h => h.name === 'Read fiction');
+  log(rf && rf.days.join() === 'Sat,Sun' && rf.slot === 'evening', 'new routine item saved with days');
+  log(m.scheduledOn(rf, '2026-12-19', 'home') && !m.scheduledOn(rf, '2026-12-15', 'home'), 'weekday scheduling');
+
+  // Category editor
+  location.hash = '#/more'; await sleep(80);
+  const addForm = $('.add-row'); addForm.elements.name.value = 'Sport'; addForm.requestSubmit(); await sleep(50);
+  log(m.categories().some(c => c.name === 'Sport'), 'add category');
+  const sportForm = $$('.cat-edit').find(e => e.querySelector('.cat-name').value === 'Sport').querySelector('.chip-form');
+  sportForm.elements.name.value = 'Climbing'; sportForm.requestSubmit(); await sleep(50);
+  log(m.categories().find(c => c.name === 'Sport').subs[0]?.name === 'Climbing', 'add subcategory');
+  const writing = $$('.sub-edit').find(s => s.textContent.includes('Writing'));
+  writing.querySelector('.bare').click(); await sleep(50);
+  log(m.categories()[0].subs.some(s => s.name === 'Drafting') && m.catOf(store.get('tasks', 'old1')).label === 'Work · Drafting', 'rename subcategory keeps tasks linked');
+  $$('.cat-edit').find(e => e.querySelector('.cat-name').value === 'Hobby').querySelector('[aria-label="Delete category"]').click(); await sleep(50);
+  log(!m.categories().some(c => c.name === 'Hobby') && m.catOf(store.list('tasks').find(x => x.title === 'Make armour')).label === '', 'delete category');
+  $('.swatch').click(); await sleep(30); $$('.palette .swatch')[5].click(); await sleep(30);
+  log(m.categories()[0].color === m.PALETTE[5], 'change colour');
+  log(D.weekday(m.nextMonday('2026-12-15')) === 1 && m.nextMonday('2026-12-14') === '2026-12-21' && m.thisWeekend('2026-12-20') === '2026-12-20', 'date helpers');
+} catch (e) { out.push('ERROR ' + e.stack); }
+document.getElementById('out').textContent = 'RESULTS\n' + out.join('\n') + '\nEND';
+</script></body></html>

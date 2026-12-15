@@ -17,4 +17,6 @@ Parked on purpose. Add ideas here instead of building them.
 - Archive view for done tasks; purge old tombstones from the synced file
 - Drag to reorder categories, habits (currently ↑/↓ buttons)
 - Habit history calendar per habit (part of streaks in step 5, but a full calendar is backlog)
+- Sync: send/receive only changes since the last sync (today the full document comes back each time; fine for years of data, but not forever)
+- Sync: show a "conflict" note when the same record was edited on two devices
 - Share-target: "Share → Planner" from other apps on Android to capture into the inbox

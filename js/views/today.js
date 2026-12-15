@@ -5,6 +5,7 @@ import {
   sortTasks, addTask, parseQuick, today, openTasks, deadlineState, routineFor, avoidHabits, SLOTS,
 } from '../model.js';
 import { prettyDate, toMin, logicalNowMin, duration } from '../dates.js';
+import { syncStatus, describeStatus } from '../sync.js';
 import { Segmented, TaskRow, MoveActions, SmartActions, Sheet, showSheet, closeSheet, primeKeyboard } from '../ui.js';
 
 export function TodayView() {
@@ -26,6 +27,7 @@ export function TodayView() {
         <div class="eyebrow">Today</div>
         <h1>${prettyDate(date)}</h1>
       </div>
+      <a href="#/more" class="sync-state ${syncStatus().state}" title=${describeStatus()}>${describeStatus()}</a>
     </header>
 
     <${Segmented} value=${info.type} onChange=${(v) => setDay(date, { type: v })}

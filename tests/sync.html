@@ -1,0 +1,84 @@
+<!doctype html><html><head><meta charset="utf-8"></head><body>
+<script>if (!['localhost', '127.0.0.1'].includes(location.hostname)) { document.write('Tests only run locally: they wipe this browser\'s planner data.'); throw new Error('not local'); }</script>
+<p>Two simulated devices sync through <code>python tools/dev_server.py 8765</code>. Open this page at http://127.0.0.1:8765/tests/sync.html</p><pre id="out"></pre>
+<iframe id="A" src="http://127.0.0.1:8765/tests/device.html" width="400" height="300"></iframe>
+<iframe id="B" src="http://localhost:8765/tests/device.html" width="400" height="300"></iframe>
+<script type="module">
+// Two devices = two origins (127.0.0.1 vs localhost) => separate localStorage, same mock server.
+const out = []; const log = (ok, m) => out.push((ok ? 'PASS ' : 'FAIL ') + m);
+const pending = new Map(); let seq = 0; const ready = new Set();
+addEventListener('message', (e) => {
+  if (e.data.ready) { ready.add(e.data.ready); return; }
+  const p = pending.get(e.data.id); if (!p) return; pending.delete(e.data.id);
+  e.data.err ? p.reject(new Error(e.data.err)) : p.resolve(e.data.r);
+});
+const run = (dev, code) => new Promise((resolve, reject) => {
+  const id = ++seq; pending.set(id, { resolve, reject });
+  document.getElementById(dev).contentWindow.postMessage({ id, code }, '*');
+});
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+setInterval(() => { if (!document.getElementById('out').textContent.startsWith('RESULTS')) document.getElementById('out').textContent = 'PROGRESS ready=' + [...ready].join(',') + '\n' + out.join('\n') + '\nEND'; }, 100);
+try {
+  while (ready.size < 2) await sleep(50);
+  const URL_A = 'http://127.0.0.1:8765/mock-sync', URL_B = 'http://localhost:8765/mock-sync';
+  await fetch(URL_A, { method: 'POST', body: JSON.stringify({ key: 'dev', reset: true }) });
+
+  // Device A: works offline first, then connects.
+  await run('A', `
+    m.addTask({ title: 'From A', category: 'work', sub: 'writing' });
+    globalThis.del = m.addTask({ title: 'To delete' });
+    m.setHabit(m.today(), 'drink', 'clean');
+    store.put('settings', null, { wakeTime: '07:15' });`);
+  log((await run('A', `return sync.syncStatus().state`)) === 'off', 'A: sync off before connecting');
+  await run('A', `sync.setConfig({ url: '${URL_A}', key: 'dev' }); await sync.syncNow();`);
+  const stA = await run('A', `return [sync.syncStatus().state, store.hasDirty()]`);
+  log(stA[0] === 'ok' && stA[1] === false, 'A: first sync ok, nothing left dirty');
+
+  // Device B connects through the Settings UI: wrong key first.
+  await run('B', `location.hash = '#/more'; await sleep(100);
+    const f = document.querySelector('form.form input[name=url]').form;
+    f.elements.url.value = '${URL_B}'; f.elements.key.value = 'nope'; f.requestSubmit(); await sleep(300);`);
+  log((await run('B', `return document.querySelector('.error-text')?.textContent`)) === 'Wrong sync key', 'B: wrong key shows error');
+  await run('B', `const f = document.querySelector('input[name=url]').form;
+    f.elements.key.value = 'dev'; f.requestSubmit(); await sleep(600);`);
+  const b1 = await run('B', `return { titles: store.list('tasks').map(t => t.title).sort(), wake: store.getDoc().settings.wakeTime,
+    drink: m.habitEntry(m.today(), 'drink')?.status, cats: m.categories().length, state: sync.syncStatus().state,
+    shown: document.querySelector('.sync-state').textContent }`);
+  log(JSON.stringify(b1.titles) === '["From A","To delete"]' && b1.wake === '07:15' && b1.drink === 'clean', "B: received A's tasks, settings and habit log");
+  log(b1.cats === 4 && b1.state === 'ok' && b1.shown.startsWith('Synced'), 'B: defaults intact, status "' + b1.shown + '"');
+
+  // B edits, deletes, adds — automatic background sync (no explicit syncNow).
+  await run('B', `
+    const t = store.list('tasks').find(t => t.title === 'From A');
+    store.put('tasks', t.id, { title: 'Edited on B' });
+    store.remove('tasks', store.list('tasks').find(t => t.title === 'To delete').id);
+    m.addTask({ title: 'From B', category: 'hobby', sub: 'cosplay' });
+    await sleep(2500);`);
+  log((await run('B', `return [sync.syncStatus().state, store.hasDirty()]`)).join() === 'ok,false', 'B: auto-synced after edits (debounced)');
+
+  // Concurrent offline edits on A to a different record, then A syncs.
+  await run('A', `m.addTask({ title: 'Offline on A' }); await sync.syncNow();`);
+  const a2 = await run('A', `return store.list('tasks').map(t => t.title).sort()`);
+  log(JSON.stringify(a2) === '["Edited on B","From B","Offline on A"]', "A: has B's edit + add, delete applied, own offline add kept: " + JSON.stringify(a2));
+  await run('B', `await sync.syncNow();`);
+  const b2 = await run('B', `return store.list('tasks').map(t => t.title).sort()`);
+  log(JSON.stringify(b2) === JSON.stringify(a2), 'B: converged with A');
+
+  // Same record edited on both: newer edit wins on both devices.
+  const tid = await run('A', `return store.list('tasks').find(t => t.title === 'Offline on A').id`);
+  await run('A', `store.put('tasks', '${tid}', { title: 'A edited first' });`);
+  await sleep(20);
+  await run('B', `store.put('tasks', '${tid}', { title: 'B edited last' });`);
+  await run('A', `await sync.syncNow();`); await run('B', `await sync.syncNow();`); await run('A', `await sync.syncNow();`);
+  const both = [await run('A', `return store.get('tasks', '${tid}').title`), await run('B', `return store.get('tasks', '${tid}').title`)];
+  log(both[0] === 'B edited last' && both[1] === 'B edited last', 'conflict: later edit wins on both: ' + both.join(' / '));
+
+  // Server unreachable -> error state, data kept locally.
+  await run('A', `sync.setConfig({ url: 'http://127.0.0.1:9/nothing', key: 'dev' }); m.addTask({ title: 'While broken' }); await sync.syncNow();`);
+  const a3 = await run('A', `return [sync.syncStatus().state, store.hasDirty(), store.list('tasks').some(t => t.title === 'While broken')]`);
+  log(a3.join() === 'error,true,true', 'unreachable server: error state, change kept and still pending');
+  await run('A', `sync.setConfig({ url: '${URL_A}', key: 'dev' }); await sync.syncNow();`);
+  log((await run('A', `return [sync.syncStatus().state, store.hasDirty()].join()`)) === 'ok,false', 'recovers and pushes pending change');
+} catch (e) { out.push('ERROR ' + e.stack); }
+document.getElementById('out').textContent = 'RESULTS\n' + out.join('\n') + '\nEND';
+</script></body></html>

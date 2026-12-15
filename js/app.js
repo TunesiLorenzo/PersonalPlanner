@@ -7,6 +7,7 @@ import { InboxView } from './views/inbox.js';
 import { WeekView } from './views/week.js';
 import { HabitsView } from './views/habits.js';
 import { SettingsView } from './views/settings.js';
+import { startSync, syncSubscribe } from './sync.js';
 
 const ROUTES = {
   today: { label: 'Today', icon: '◐', view: TodayView },
@@ -27,7 +28,7 @@ function App() {
   const [, force] = useState(0);
   useEffect(() => {
     const rerender = () => force((x) => x + 1);
-    const unsubs = [subscribe(rerender), uiSubscribe(rerender)];
+    const unsubs = [subscribe(rerender), uiSubscribe(rerender), syncSubscribe(rerender)];
     const onHash = () => { closeSheet(); rerender(); window.scrollTo(0, 0); };
     window.addEventListener('hashchange', onHash);
     document.addEventListener('visibilitychange', rerender);
@@ -75,3 +76,4 @@ function App() {
 }
 
 render(html`<${App} />`, document.getElementById('app'));
+startSync();

@@ -2,8 +2,9 @@ import { html, useState } from '../vendor/preact-htm.js';
 import { getDoc, put, importDoc, uid } from '../store.js';
 import { categories, saveCategories, countTasksInCategory, PALETTE } from '../model.js';
 import { Segmented, showToast } from '../ui.js';
+import { getConfig, setConfig, testConnection, syncNow, syncStatus, describeStatus } from '../sync.js';
 
-export const APP_VERSION = '0.2.0';
+export const APP_VERSION = '0.3.0';
 
 export function SettingsView() {
   const s = getDoc().settings;
@@ -26,6 +27,8 @@ export function SettingsView() {
 
   return html`
     <header class="page-head"><div><div class="eyebrow">More</div><h1>Settings</h1></div></header>
+
+    <${SyncSettings} />
 
     <section class="card form">
       <div class="row2">
@@ -135,5 +138,50 @@ function CategoryEditor() {
         <input name="name" placeholder="New category, e.g. Sport" autocomplete="off" />
         <button class="btn" type="submit">Add</button>
       </form>
+    </section>`;
+}
+
+function SyncSettings() {
+  const cfg = getConfig();
+  const st = syncStatus();
+  const [busy, setBusy] = useState(false);
+  const [err, setErr] = useState(null);
+
+  const connect = async (e) => {
+    e.preventDefault();
+    const els = e.currentTarget.elements;
+    const next = { url: els.url.value.trim(), key: els.key.value.trim() };
+    if (!/^https?:\/\//.test(next.url) || !next.key) { setErr('Paste both the web app URL and the sync key.'); return; }
+    setBusy(true); setErr(null);
+    try {
+      await testConnection(next);
+      setConfig(next);
+      await syncNow();
+      showToast('Connected — syncing');
+    } catch (ex) { setErr(ex.message); }
+    setBusy(false);
+  };
+  const disconnect = () => {
+    if (!confirm('Stop syncing on this device? Your data stays here and in Google Drive.')) return;
+    setConfig(null);
+  };
+
+  return html`
+    <section class="card form">
+      <div class="card-head"><h2>Sync</h2><span class="sync-state ${st.state}">${describeStatus(st)}</span></div>
+      ${cfg ? html`
+        <p class="muted small">Connected to Google Drive. Changes sync automatically in the background.</p>
+        <div class="form-actions start">
+          <button class="btn" onClick=${() => syncNow()} disabled=${st.state === 'syncing'}>Sync now</button>
+          <button class="btn danger-text" onClick=${disconnect}>Disconnect this device</button>
+        </div>`
+      : html`
+        <p class="muted small">Paste the web app URL and sync key from your Google Apps Script (see README → Deploy). Do this once on each device.</p>
+        <form class="form" onSubmit=${connect}>
+          <label>Web app URL<input name="url" type="url" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off" /></label>
+          <label>Sync key<input name="key" type="password" autocomplete="off" /></label>
+          ${err && html`<p class="error-text small">${err}</p>`}
+          <div class="form-actions start"><button class="btn primary" type="submit" disabled=${busy}>${busy ? 'Connecting…' : 'Connect'}</button></div>
+        </form>`}
     </section>`;
 }

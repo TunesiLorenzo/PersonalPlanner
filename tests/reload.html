@@ -1,0 +1,22 @@
+<!doctype html><html><head><meta charset="utf-8"></head><body>
+<script>if (!['localhost', '127.0.0.1'].includes(location.hostname)) { document.write('Tests only run locally: they wipe this browser\'s planner data.'); throw new Error('not local'); }</script>
+<pre id="out"></pre>
+<script type="module">
+const out = document.getElementById('out');
+const phase = sessionStorage.getItem('phase');
+if (!phase) {
+  localStorage.clear();
+  const m = await import('../js/model.js');
+  m.addTask({ title: 'Survives reload', category: 'work', sub: 'writing' });
+  m.setHabit(m.today(), 'drink', 'clean');
+  sessionStorage.setItem('phase', '2');
+  location.reload();
+} else {
+  sessionStorage.removeItem('phase');
+  const store = await import('../js/store.js');
+  const m = await import('../js/model.js');
+  const t = store.list('tasks').find((x) => x.title === 'Survives reload');
+  const h = m.habitEntry(m.today(), 'drink');
+  out.textContent = 'RELOAD ' + (t && t.sub === 'writing' && h?.status === 'clean' ? 'PASS data survives reload' : 'FAIL data lost on reload') + ' END';
+}
+</script></body></html>

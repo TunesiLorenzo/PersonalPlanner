@@ -1,0 +1,78 @@
+<!doctype html><html><head><meta charset="utf-8"></head><body>
+<script>if (!['localhost', '127.0.0.1'].includes(location.hostname)) { document.write('Tests only run locally: they wipe this browser\'s planner data.'); throw new Error('not local'); }</script>
+<pre id="out"></pre>
+<script type="module">
+const out = []; const log = (ok, m) => out.push((ok ? 'PASS ' : 'FAIL ') + m);
+try {
+  // ---- fake Google services ----
+  const props = new Map(); const logs = [];
+  let today = '2026-12-15';
+  const files = new Map(); let nextId = 1;
+  const mkFile = (name, content, parent) => {
+    const f = { id: 'f' + nextId++, name, content, trashed: false, parent,
+      getId() { return this.id; }, getName() { return this.name; }, getUrl() { return 'https://drive/' + this.id; },
+      isTrashed() { return this.trashed; }, setTrashed(t) { this.trashed = t; },
+      getBlob() { const c = this.content; return { getDataAsString: () => c }; },
+      setContent(c) { this.content = c; },
+      makeCopy(n, folder) { return mkFile(n, this.content, folder); } };
+    files.set(f.id, f); return f;
+  };
+  const folders = [];
+  const mkFolder = (name) => { const fo = { name,
+    createFile(n, c) { return mkFile(n, c, fo); },
+    searchFiles(q) { const needle = /title contains '([^']+)'/.exec(q)[1];
+      const list = [...files.values()].filter(f => f.parent === fo && !f.trashed && f.name.includes(needle));
+      let i = 0; return { hasNext: () => i < list.length, next: () => list[i++] }; } };
+    folders.push(fo); return fo; };
+  const iter = (list) => { let i = 0; return { hasNext: () => i < list.length, next: () => list[i++] }; };
+  const env = {
+    PropertiesService: { getScriptProperties: () => ({ getProperty: (k) => props.get(k) ?? null, setProperty: (k, v) => props.set(k, v), deleteProperty: (k) => props.delete(k) }) },
+    LockService: { getScriptLock: () => ({ tryLock: () => true, releaseLock() {} }) },
+    Utilities: { getUuid: () => crypto.randomUUID(), formatDate: () => today },
+    Session: { getScriptTimeZone: () => 'UTC' },
+    Logger: { log: (s) => logs.push(s) },
+    ContentService: { createTextOutput: (s) => ({ s, setMimeType() { return this; } }), MimeType: { JSON: 'json' } },
+    DriveApp: { getFoldersByName: (n) => iter(folders.filter(f => f.name === n)), createFolder: mkFolder,
+      getFileById: (id) => { const f = files.get(id); if (!f) throw new Error('nope'); return f; } },
+  };
+  const src = await (await fetch('../apps-script/Code.gs')).text();
+  const gas = new Function(...Object.keys(env), src + '\nreturn { setup, rotateKey, doGet, doPost };')(...Object.values(env));
+  const post = (body) => JSON.parse(gas.doPost({ postData: { contents: JSON.stringify(body) } }).s);
+
+  // ---- tests ----
+  gas.setup();
+  const key = props.get('SYNC_KEY');
+  log(key && key.length === 64 && logs.some(l => l.includes(key)), 'setup creates and logs a 64-char key');
+  log(JSON.parse(gas.doGet().s).ok === true, 'doGet health check');
+  log(post({ key: 'wrong', changes: {} }).error === 'unauthorized', 'wrong key rejected');
+  log(post({ changes: {} }).error === 'unauthorized', 'missing key rejected');
+  log(JSON.parse(gas.doPost({ postData: { contents: 'not json' } }).s).error === 'bad request', 'bad JSON rejected');
+
+  let r = post({ key, changes: { schema: 2, tasks: { t1: { id: 't1', title: 'v1', updatedAt: 100 } }, settings: { wakeTime: '07:00', updatedAt: 50 } } });
+  log(r.ok && r.doc.tasks.t1.title === 'v1' && r.doc.settings.wakeTime === '07:00' && r.doc.schema === 2, 'push stores records');
+  r = post({ key, changes: { tasks: { t1: { id: 't1', title: 'older', updatedAt: 90 } } } });
+  log(r.doc.tasks.t1.title === 'v1', 'older record does not overwrite newer');
+  r = post({ key, changes: { tasks: { t1: { id: 't1', title: 'v2', updatedAt: 200 }, t2: { id: 't2', title: 'other', updatedAt: 150 } } } });
+  log(r.doc.tasks.t1.title === 'v2' && r.doc.tasks.t2, 'newer record wins, new record added');
+  r = post({ key, changes: { tasks: { t2: { id: 't2', deleted: true, updatedAt: 300 } } } });
+  log(r.doc.tasks.t2.deleted === true && r.doc.tasks.t1.title === 'v2', 'tombstone stored, others untouched');
+  r = post({ key, changes: null });
+  log(r.doc.tasks.t1.title === 'v2' && r.doc.settings.wakeTime === '07:00', 'pull-only returns full doc');
+  const dataFile = files.get(props.get('FILE_ID'));
+  log(JSON.parse(dataFile.content).tasks.t1.title === 'v2', 'persisted to the Drive file');
+
+  const backups = () => [...files.values()].filter(f => f.name.startsWith('planner-backup-') && !f.trashed);
+  log(backups().length === 1 && backups()[0].name === 'planner-backup-2026-12-15.json', 'one backup per day');
+  // simulate 20 days of writes -> only 14 backups kept
+  for (let d = 16; d <= 35; d++) { today = '2026-12-' + String(d).padStart(2, '0'); post({ key, changes: { days: { x: { id: 'x', updatedAt: 1000 + d } } } }); }
+  log(backups().length === 14 && !backups().some(f => f.name.includes('2026-12-15')), 'old backups pruned to 14');
+
+  // deleted data file is recreated
+  dataFile.trashed = true;
+  r = post({ key, changes: null });
+  log(r.ok && props.get('FILE_ID') !== dataFile.id, 'trashed data file is recreated');
+  gas.rotateKey();
+  log(props.get('SYNC_KEY') !== key && post({ key, changes: null }).error === 'unauthorized', 'rotateKey invalidates old key');
+} catch (e) { out.push('ERROR ' + e.stack); }
+document.getElementById('out').textContent = 'RESULTS\n' + out.join('\n') + '\nEND';
+</script></body></html>

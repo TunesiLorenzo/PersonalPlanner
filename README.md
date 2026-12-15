@@ -8,8 +8,8 @@ A personal routine & task planner. It's an installable web app (PWA) for phone a
 |---|---|---|
 | 1 | App shell, offline, Today view, task inbox, week planning | ✅ done |
 | 1b | Categories + subcategories with colours, hard/flexible deadlines, "All open" view, editable routine, cut-back habits | ✅ done |
-| 2 | Google Drive sync (Apps Script) + GitHub Pages deploy | ⏳ next |
-| 3 | Editable day templates | — |
+| 2 | Google Drive sync (Apps Script) + GitHub Pages deploy | ✅ done |
+| 3 | Editable day templates | ⏳ next |
 | 4 | Recurring needs | — |
 | 5 | Habits & streaks | — |
 | 6 | Weekly review | — |
@@ -22,15 +22,28 @@ The backlog of parked features is in [BACKLOG.md](BACKLOG.md).
 You only need Python. There is no build step and nothing to install.
 
 ```bash
-python -m http.server 8000
+python tools/dev_server.py        # http://localhost:8000
 ```
 
-Open http://localhost:8000. Data is stored in your browser (`localStorage`).
+The dev server serves the app and also includes a **fake sync backend** that behaves like the Google Apps Script. To try sync on your PC without Google, go to More → Sync and enter the URL `http://localhost:8000/mock-sync` with the key `dev`. The fake backend saves its data to `tools/.mock-sync.json`, which git ignores. (`python -m http.server 8000` also works if you don't need sync.)
 
 Tips:
 - Use your browser's device toolbar (F12 → phone icon) to see the mobile layout.
 - The service worker serves files from its cache and refreshes them in the background. When you edit code, reload twice, or tick **Application → Service workers → Update on reload** in DevTools.
 - Press **n** anywhere to add a task.
+
+### Tests
+
+Start `python tools/dev_server.py 8765`, then open each page in a browser. Results appear on the page.
+
+| Page | What it checks |
+|---|---|
+| http://127.0.0.1:8765/tests/smoke.html | UI flows: quick-add, categories, deadlines, habits, settings, migration |
+| http://127.0.0.1:8765/tests/reload.html | Data survives a reload |
+| http://127.0.0.1:8765/tests/apps-script.html | The real `apps-script/Code.gs`, run against fake Google services |
+| http://127.0.0.1:8765/tests/sync.html | Two simulated devices syncing, conflicts, offline recovery |
+
+The tests wipe the planner data in the browser they run in. That's why they refuse to run anywhere except localhost or 127.0.0.1.
 
 ## How it works
 
@@ -83,7 +96,65 @@ Tap **+** (or press **n**), type, then press Enter. You can set the category by 
 
 ## Deploy
 
-*(Written in step 2: GitHub Pages + the Google Apps Script sync backend.)*
+The setup has three parts:
+1. **The app** is static files served by GitHub Pages.
+2. **The sync backend** is a Google Apps Script that keeps your data in one JSON file in your Google Drive.
+3. **Each device** connects once, using the script's URL and a secret key.
+
+Neither the URL nor the key is ever stored in the repo. Each device keeps them in its own browser storage.
+
+### 1. Publish the app on GitHub Pages
+
+1. Push `main` to GitHub: `git push -u origin main`.
+2. On github.com, open the repo and go to **Settings → Pages**. Under **Build and deployment**, set Source to *Deploy from a branch*, Branch to `main`, and folder to `/ (root)`. Click **Save**.
+3. Wait about a minute. The app will be live at **https://tunesilorenzo.github.io/PersonalPlanner/**.
+
+On a free GitHub plan, Pages only works for **public** repos. That's fine here, because the repo contains no personal data and no secrets.
+
+Every later `git push` redeploys the app automatically. Already-installed apps pick up the new version the second time they're opened after a push.
+
+### 2. Create the sync backend (Google Apps Script)
+
+1. Go to https://script.google.com and click **New project**. Rename it (top left) to *Planner sync*.
+2. Delete the sample code in `Code.gs` and paste in the full contents of [apps-script/Code.gs](apps-script/Code.gs). Save with Ctrl+S.
+3. In the toolbar's function dropdown, pick **`setup`** and click **Run**.
+   - Google asks for permission. Click **Review permissions** and choose your account.
+   - It warns that *"Google hasn't verified this app"*. That's expected, because it's your own script. Click **Advanced → Go to Planner sync (unsafe) → Allow**.
+   - The permission it asks for is access to your Drive. The script only touches the `Planner` folder it creates.
+4. The **Execution log** at the bottom shows two lines: the link to the data file, and your **sync key**. Copy the key and keep it private, like a password.
+5. Click **Deploy → New deployment**. Click the gear next to *Select type* and choose **Web app**. Set:
+   - Description: `v1`
+   - Execute as: **Me**
+   - Who has access: **Anyone**
+
+   "Anyone" is needed because the app calls the script without a Google login. The sync key is what keeps strangers out.
+6. Click **Deploy**, then copy the **Web app URL**. It ends in `/exec`.
+7. Optional check: open that URL in a browser. You should see `{"ok":true,"app":"planner-sync",...}`.
+
+**If you change `Code.gs` later,** go to **Deploy → Manage deployments**, click ✏️, set Version to **New version**, and click **Deploy**. This keeps the same URL. Don't create a new deployment, because that gives you a new URL.
+
+**If the key leaks,** run `rotateKey` in the editor and reconnect each device with the new key.
+
+### 3. Connect each device
+
+1. Open the app (on your phone, use the GitHub Pages URL).
+2. Go to **More → Sync**, paste the web app URL and the sync key, and tap **Connect**.
+3. Install it to your home screen:
+   - **Android (Chrome):** ⋮ menu → *Install app* (or *Add to Home screen*)
+   - **iPhone (Safari):** Share → *Add to Home Screen*. The app must be added from Safari.
+   - **Desktop (Chrome/Edge):** the install icon at the right of the address bar
+
+   On iPhone, the installed app has **separate storage** from Safari, so connect sync again from inside the installed app.
+
+The Today header shows the sync state: *Synced just now*, *Offline — changes saved on this device*, or *Sync problem: …*. Tap it to open the settings.
+
+### How sync works
+
+- Every change is saved on the device first, so the app works fully offline.
+- About 1.5 seconds after you change something, the device sends just the changed records. The script merges them into the Drive file while holding a lock, then returns the merged file.
+- Each device also syncs when the app opens, when it comes back online, and every 5 minutes while it's open. When the app is hidden or closed, it makes a last attempt to send anything unsynced.
+- **Conflicts:** if both devices edit the **same** record before syncing, the later edit wins. Edits to different records are always kept.
+- **Backups:** before the first write of each day, the script saves a dated copy (`planner-backup-YYYY-MM-DD.json`) in the `Planner` Drive folder and keeps the last 14. To restore one, download it, then use **More → Backup → Import JSON**. You can also export your own backups from the same place.
 
 ## Regenerate icons
 
