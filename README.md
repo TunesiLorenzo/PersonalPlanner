@@ -11,9 +11,9 @@ A personal routine & task planner. It's an installable web app (PWA) for phone a
 | 2 | Google Drive sync (Apps Script) + GitHub Pages deploy | ✅ done |
 | 2b | Progress tab: done log, habit/task charts, streaks, never-miss-twice; livelier UI | ✅ done |
 | 3 | Editable day templates + custom day types (Rest day default for weekends) | ✅ done |
-| 4 | Recurring needs | ⏳ next |
+| 4 | Recurring needs (chores & bills); routine items done several times a day, partial completion, optional bad-day minimum | ✅ done |
 | 5 | Habits & streaks | mostly done in 2b (streaks, never-miss-twice) |
-| 6 | Weekly review | — |
+| 6 | Weekly review | ⏳ next |
 | 7 | ntfy reminders | — |
 
 The backlog of parked features is in [BACKLOG.md](BACKLOG.md).
@@ -41,6 +41,8 @@ Start `python tools/dev_server.py 8765`, then open each page in a browser. Resul
 |---|---|
 | http://127.0.0.1:8765/tests/smoke.html | UI flows: quick-add, categories, deadlines, habits, settings, migration |
 | http://127.0.0.1:8765/tests/templates.html | Template editor, weekday defaults, custom day types, fallbacks |
+| http://127.0.0.1:8765/tests/routine.html | Counted routine items, Partly, no bad-day minimum, partial in streaks/charts, habit editor |
+| http://127.0.0.1:8765/tests/recurring.html | Repeat rules (every N days, weekdays, monthly incl. short months), snooze, Today/Week/Log, editor, sync merge |
 | http://127.0.0.1:8765/tests/progress.html | Streak maths, Overview charts, Log search/undo, Today ring + celebrations, colour migration |
 | http://127.0.0.1:8765/tests/reload.html | Data survives a reload |
 | http://127.0.0.1:8765/tests/apps-script.html | The real `apps-script/Code.gs`, run against fake Google services |
@@ -64,12 +66,14 @@ templates  { uni|home|rest|<id>: { name, short, order, days:["Sat",…], startWo
 days       { "YYYY-MM-DD": { type, top3:[taskId], mustDo, startBy, stopAt } }   only fields you changed; the rest comes from the template
 tasks      { id: { title, category, sub, firstStep, when: "inbox"|"week"|"YYYY-MM-DD",
                    due, dueKind: "hard"|"flex", postponed, done, doneAt, createdAt } }
-recurring  { id: { title, rule, anchor, lastDone } }                             step 4
+recurring  { id: { title, category, sub, note, order, start, lastDone, history:[dates], snoozeUntil,
+                   rule: { every:"days", n } | { every:"week", weekdays:["Sat"] } | { every:"month", monthDay } } }
 habits     { id: { name, kind: "build"|"avoid", order, archived, showOnToday,
-                   build: slot: "morning"|"daytime"|"evening", time, days:["Mon",…], dayTypes:["uni"|"home"], minimum
+                   build: slot: "morning"|"daytime"|"evening", time, days:["Mon",…], dayTypes:[templateId], minimum,
+                          target (times a day), minCount, noMin, partial
                    avoid: countable, unit
                    builtin?: "wake"|"top3" } }
-habitLog   { "YYYY-MM-DD|habitId": { status: "full"|"min"|"miss" | "clean"|"slip", count? } }
+habitLog   { "YYYY-MM-DD|habitId": { status: "full"|"min"|"partial"|"miss" | "clean"|"slip", count? } }
 weeks      { "YYYY-Www": { uniDays:["Tue","Thu"], priorities[], reviewedAt } }      step 6
 ```
 
@@ -91,7 +95,18 @@ Tasks store category ids, so renaming a category doesn't affect its tasks.
 ### Routine & habits (Habits tab)
 - **Routine items** are things to do. Each has a time of day, an optional time, which weekdays, University and/or Home days, and a bad-day minimum that still counts. Today shows them grouped as Morning / During the day / Evening.
 - **Cutting back** habits are marked Clean or Slipped each day, optionally with an amount. The app shows days since the last slip and clean days in the last 30. Untick "Show on Today" to keep a habit private to the Habits tab.
-- **Built-in items:** *Wake on time* uses the wake target from Settings. *Top 3 done* is calculated: all three done counts as done, and the must-do done counts as the bad-day minimum.
+- **Built-in items:** *Wake on time* uses the wake target from Settings. *Top 3 done* is calculated: all three done counts as done, and the must-do done counts as the bad-day minimum (or as *partly done* if you switch its minimum off).
+- **Times per day.** Set an item to more than 1× a day (e.g. *Glass of water ×8*) and Today shows a tap counter with dots instead of buttons. Reaching the target = done; reaching the bad-day minimum count (default half, amber ring on its dot) = bad-day minimum; anything less = partly done. **Missed** resets the day to 0.
+- **Partly done.** For 1× items you can tick *Allow "Partly"* to get a fourth button. A partly-done day keeps the streak alive but doesn't add a day to it, and counts as half in the "kept" percentages. In charts it is drawn as a half-filled cell (or filled to the share done for counted items).
+- **No bad-day minimum.** Untick *Has a bad-day minimum* for items where a smaller version makes no sense: the *Bad-day min* button and text disappear.
+
+### Chores & bills (Week → Chores & bills, or More)
+Recurring needs: chores, errands and bills that come back. Each has a rule:
+- **Every N days**, counted from when you last did it (laundry every 5 days)
+- **Weekdays** (groceries every Sat; several days allowed)
+- **Monthly** on a day (rent on the 1st; the 31st means the last day in shorter months)
+
+Due and overdue ones show on **Today** in *Chores & bills*. Tick one and the next date is worked out; it stays on Today ticked, so you can undo a mis-tap. **Tmrw** pushes it to tomorrow without doing it. **Week** lists everything due until Sunday, and the **Log** shows chores done each day (↻) with Undo. In the editor you can set *Last done* to start the schedule from a past date. Three examples (Groceries, Laundry, Rent) are there to edit or delete.
 
 ### Day templates (More → Day templates)
 Each **day type** is a template with:

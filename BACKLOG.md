@@ -21,3 +21,6 @@ Parked on purpose. Add ideas here instead of building them.
 - Sync: send/receive only changes since the last sync (today the full document comes back each time; fine for years of data, but not forever)
 - Sync: show a "conflict" note when the same record was edited on two devices
 - Share-target: "Share → Planner" from other apps on Android to capture into the inbox
+- Recurring: "every N weeks" / "every N months" rules, and a per-item reminder time (with step 7)
+- Recurring: amount for bills (to chart spending) and a streak / "on time" rate per chore
+- Counted routine items: log the time of each tap (e.g. water spread through the day)

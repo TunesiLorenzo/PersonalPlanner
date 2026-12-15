@@ -1,6 +1,6 @@
 import { html, useState } from '../vendor/preact-htm.js';
 import { get, put, remove, list } from '../store.js';
-import { allHabits, addHabit, moveHabit, today, SLOTS, dayInfo, scheduledOn, templates } from '../model.js';
+import { allHabits, addHabit, moveHabit, today, SLOTS, dayInfo, scheduledOn, templates, targetOf, minCountOf } from '../model.js';
 import { daysBetween, addDays } from '../dates.js';
 import { Sheet, Segmented, showSheet, closeSheet, showToast } from '../ui.js';
 import { HabitCheck, AvoidCheck } from './today.js';
@@ -9,13 +9,21 @@ const WEEK = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const slotName = (s) => (SLOTS.find(([k]) => k === s) || [, 'Anytime'])[1];
 
 function summary(h) {
-  if (h.builtin === 'top3') return 'Automatic: all top-3 done = done, must-do done = bad-day minimum';
+  if (h.builtin === 'top3') return h.noMin ? 'Automatic: all top-3 done = done, must-do only = partly'
+    : 'Automatic: all top-3 done = done, must-do done = bad-day minimum';
   const parts = [slotName(h.slot)];
   if (h.time && h.builtin !== 'wake') parts.push(h.time);
+  if (targetOf(h) > 1) parts.push(`${targetOf(h)}× a day`);
   if (h.days?.length) parts.push(WEEK.filter((d) => h.days.includes(d)).join(' '));
   if (h.dayTypes?.length) parts.push(templates().filter((t) => h.dayTypes.includes(t.id)).map((t) => t.short || t.name).join(' + ') + ' days');
   if (h.showOnToday === false) parts.push('not on Today');
   return parts.join(' · ');
+}
+
+function minLine(h) {
+  if (h.noMin) return 'No bad-day minimum' + (h.partial && targetOf(h) <= 1 ? ' · can be partly done' : '');
+  if (targetOf(h) > 1) return `Bad-day minimum: ${minCountOf(h)} of ${targetOf(h)}${h.minimum ? ' · ' + h.minimum : ''}`;
+  return (h.minimum ? `Bad-day minimum: ${h.minimum}` : '') + (h.partial ? `${h.minimum ? ' · ' : ''}can be partly done` : '');
 }
 
 // Stats for a cut-back habit, from its log.
@@ -52,7 +60,7 @@ export function HabitsView({ embedded = false }) {
             <div class="habit-main" onClick=${() => edit(h.id)}>
               <div class="check-title">${h.name || '(unnamed)'}</div>
               <div class="muted small">${summary(h)}</div>
-              ${h.minimum && h.builtin !== 'top3' && html`<div class="muted small">Bad-day minimum: ${h.minimum}</div>`}
+              ${h.builtin !== 'top3' && html`<div class="muted small">${minLine(h)}</div>`}
             </div>
             <${Reorder} id=${h.id} first=${i === 0} last=${i === build.length - 1} />
             ${h.showOnToday === false && h.builtin !== 'top3' && scheduledOn(h, date, type) && html`
@@ -110,7 +118,8 @@ function HabitEditor({ id, kind }) {
     : { kind, name: '', slot: 'evening', time: '', minimum: '', days: [], dayTypes: [], showOnToday: true });
   const avoid = f.kind === 'avoid';
   const builtin = f.builtin;
-  const set = (k) => (e) => setF({ ...f, [k]: e.currentTarget.type === 'checkbox' ? e.currentTarget.checked : e.currentTarget.value });
+  const target = targetOf(f);
+  const set = (k) => (e) => { const el = e.currentTarget; const v = el.type === 'checkbox' ? el.checked : el.value; setF((p) => ({ ...p, [k]: v })); };
 
   const save = (e) => {
     e?.preventDefault();
@@ -134,7 +143,7 @@ function HabitEditor({ id, kind }) {
 
         ${!avoid && builtin !== 'top3' && html`
           <label>Time of day</label>
-          <${Segmented} small value=${f.slot || 'morning'} onChange=${(v) => v && setF({ ...f, slot: v })}
+          <${Segmented} small value=${f.slot || 'morning'} onChange=${(v) => v && setF((p) => ({ ...p, slot: v }))}
             options=${SLOTS.map(([v, label]) => ({ v, label }))} />
           ${builtin === 'wake'
             ? html`<p class="muted small">The wake-up target time is set in More → Settings.</p>`
@@ -150,8 +159,34 @@ function HabitEditor({ id, kind }) {
               <button type="button" class="chip-btn ${f.dayTypes.includes(v) ? 'on' : ''}"
                 onClick=${() => setF((p) => ({ ...p, dayTypes: toggleIn(p.dayTypes, v) }))}>${label}</button>`)}
           </div>
-          <label>Bad-day minimum (still counts)
-            <input value=${f.minimum || ''} onInput=${set('minimum')} placeholder="e.g. 5 minutes of stretching" /></label>`}
+          ${builtin !== 'wake' && html`
+            <label>Times per day <span class="muted">(more than 1 gives you a tap counter)</span></label>
+            <div class="stepper">
+              <button type="button" class="icon-btn" aria-label="Fewer times" disabled=${target <= 1}
+                onClick=${() => setF((p) => ({ ...p, target: Math.max(1, targetOf(p) - 1) }))}>−</button>
+              <span class="count-num" data-test="target">${target}×</span>
+              <button type="button" class="icon-btn" aria-label="More times" disabled=${target >= 20}
+                onClick=${() => setF((p) => ({ ...p, target: Math.min(20, targetOf(p) + 1) }))}>+</button>
+            </div>`}
+          <label class="check-label"><input type="checkbox" name="hasMin" checked=${!f.noMin}
+            onChange=${(e) => { const on = e.currentTarget.checked; setF((p) => ({ ...p, noMin: !on })); }} />
+            Has a bad-day minimum (a smaller version that still counts)</label>
+          ${!f.noMin && target > 1 && html`
+            <label>Bad-day minimum: how many times
+              <input type="number" name="minCount" min="1" max=${target} value=${minCountOf({ ...f, target })}
+                onInput=${(e) => { const v = Number(e.currentTarget.value); setF((p) => ({ ...p, minCount: v || '' })); }} /></label>`}
+          ${!f.noMin && html`
+            <label>${target > 1 ? 'Note (optional)' : 'Bad-day minimum (still counts)'}
+              <input value=${f.minimum || ''} onInput=${set('minimum')} placeholder=${target > 1 ? 'e.g. small glasses are fine' : 'e.g. 5 minutes of stretching'} /></label>`}
+          ${target <= 1 && builtin !== 'wake' && html`
+            <label class="check-label"><input type="checkbox" name="partial" checked=${!!f.partial} onChange=${set('partial')} />
+              Allow "Partly" (keeps the streak alive, counts half)</label>`}
+          ${target > 1 && html`<p class="muted small">Fewer than ${f.noMin ? target : minCountOf({ ...f, target })} counts as partly done: it keeps the streak alive and counts half.</p>`}`}
+
+        ${builtin === 'top3' && html`
+          <label class="check-label"><input type="checkbox" name="hasMin" checked=${!f.noMin}
+            onChange=${(e) => { const on = e.currentTarget.checked; setF((p) => ({ ...p, noMin: !on })); }} />
+            Must-do alone counts as the bad-day minimum (untick: it counts as partly done)</label>`}
 
         ${avoid && html`
           <label class="check-label"><input type="checkbox" checked=${!!f.countable} onChange=${set('countable')} />

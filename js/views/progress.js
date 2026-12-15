@@ -2,12 +2,13 @@ import { html, useState } from '../vendor/preact-htm.js';
 import { today, habits, categories, catOf, dayInfo, toggleDone } from '../model.js';
 import { addDays, shortDate } from '../dates.js';
 import {
-  lastNDates, doneByDate, dayStatus, streaks, rate, daysSinceSlip, countOn, top3Outcome, doneByCategory, isGood,
+  lastNDates, doneByDate, dayStatus, streaks, rate, daysSinceSlip, countOn, top3Outcome, doneByCategory, isGood, fracOn, cellExtra,
 } from '../stats.js';
 import { ChartCard, StatTile, ColumnChart, HBars, Cell, CalendarHeat, HeatLegend, STATUS_TEXT } from '../charts.js';
 import { Segmented, CatChip, showToast } from '../ui.js';
 import { HabitCheck, AvoidCheck } from './today.js';
 import { HabitsView } from './habits.js';
+import { doneOnDate, undoRecurring } from '../recurring.js';
 
 // Sub-navigation shared by #/progress, #/log and #/habits.
 export function ProgressShell({ route }) {
@@ -93,7 +94,7 @@ function Overview() {
         ${hs.map((h) => html`
           <button class="matrix-name ${sel === h.id ? 'on' : ''}" onClick=${() => setSel(sel === h.id ? null : h.id)}>${h.name}</button>
           ${matrixDates.map((d) => html`<${Cell} status=${dayStatus(h, d, t)} date=${d} name=${h.name}
-            extra=${h.countable ? (countOn(h, d) ? `${countOn(h, d)} ${h.unit || ''}` : '') : ''} />`)}`)}
+            extra=${cellExtra(h, d)} frac=${fracOn(h, d)} />`)}`)}
       </div>
       <${HeatLegend} />
     <//>
@@ -137,7 +138,7 @@ function HabitDetail({ h, dates, range, onClose }) {
           : html`<${StatTile} label=${`Kept, ${range} days`} value=${r.pct == null ? '—' : `${r.pct}%`} sub=${r.total ? `${r.good} of ${r.total} days` : ''} />`}
       </div>
       <${CalendarHeat} dates=${dates} name=${h.name} statusOf=${(d) => dayStatus(h, d, t)}
-        extraOf=${h.countable ? (d) => (countOn(h, d) ? `${countOn(h, d)} ${h.unit || ''}` : '') : null} />
+        extraOf=${(d) => cellExtra(h, d)} fracOf=${(d) => fracOn(h, d)} />
       <${HeatLegend} avoid=${avoid} />
       ${counts && counts.some((c) => c.value > 0) && html`
         <div class="sub-chart"><div class="muted small">${h.unit || 'Amount'} per day</div>
@@ -185,6 +186,7 @@ function LogView() {
         const entries = hs.map((h) => ({ h, s: dayStatus(h, d, t) })).filter((x) => x.s !== 'off');
         const good = entries.filter((x) => isGood(x.h, x.s)).length;
         const top3 = top3Outcome(d, t);
+        const chores = searching ? [] : doneOnDate(d);
         return html`
           <li class="log-day ${isOpen ? 'open' : ''} ${d === t ? 'is-today' : ''}" key=${d}>
             <button class="log-head" onClick=${() => toggle(d)} aria-expanded=${isOpen}>
@@ -192,8 +194,9 @@ function LogView() {
                 <span class="muted small">${info.tpl.short || info.tpl.name || ''}</span></span>
               <span class="log-summary">
                 <span class="log-pill">${tasks.length} done</span>
+                ${chores.length > 0 && html`<span class="log-pill" title="Chores & bills done">↻ ${chores.length}</span>`}
                 ${top3 && html`<span class="log-pill ${top3}">${top3 === 'full' ? 'top 3 ✓' : top3 === 'min' ? 'must-do ✓' : 'top 3 ✗'}</span>`}
-                <span class="log-cells">${entries.map((x) => html`<${Cell} status=${x.s} date=${d} name=${x.h.name} />`)}</span>
+                <span class="log-cells">${entries.map((x) => html`<${Cell} status=${x.s} date=${d} name=${x.h.name} frac=${fracOn(x.h, d)} />`)}</span>
               </span>
               <span class="chev">${isOpen ? '▾' : '▸'}</span>
             </button>
@@ -207,6 +210,14 @@ function LogView() {
                       <button class="chip-btn" onClick=${() => { toggleDone(x); showToast('Marked not done'); }}>Undo</button>
                     </li>`)}</ul>`
                 : html`<p class="muted small">No tasks finished${searching ? ' matching the filter' : ''}.</p>`}
+                ${chores.length > 0 && html`
+                  <div class="eyebrow">Chores & bills</div>
+                  <ul class="log-tasks">${chores.map((r) => html`
+                    <li style=${{ '--c': catOf(r).color || 'transparent' }}>
+                      <span class="log-time">↻</span>
+                      <span class="log-title">${r.title}<${CatChip} t=${r} /></span>
+                      <button class="chip-btn" onClick=${() => { undoRecurring(r, d); showToast('Marked not done'); }}>Undo</button>
+                    </li>`)}</ul>`}
                 ${!searching && html`
                   <div class="log-habits">
                     <div class="eyebrow">Habits · ${good}/${entries.length}${d !== t ? ' · tap to fix a missed entry' : ''}</div>

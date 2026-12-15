@@ -4,7 +4,7 @@ import { categories, saveCategories, countTasksInCategory, PALETTE, typeOptions 
 import { Segmented, showToast } from '../ui.js';
 import { getConfig, setConfig, testConnection, syncNow, syncStatus, describeStatus } from '../sync.js';
 
-export const APP_VERSION = '0.3.0';
+export const APP_VERSION = '0.4.0';
 
 export function SettingsView() {
   const s = getDoc().settings;
@@ -47,6 +47,7 @@ export function SettingsView() {
     <section class="card form">
       <div class="card-head"><h2>Routine & habits</h2></div>
       <a class="btn" href="#/habits">Edit routine & habits →</a>
+      <a class="btn" href="#/recurring">Chores & bills →</a>
     </section>
 
     <section class="card form">

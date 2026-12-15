@@ -83,7 +83,16 @@ export function defaultDoc() {
       drink: r({ id: 'drink', kind: 'avoid', name: 'Drinking', countable: true, unit: 'drinks', showOnToday: true, order: 11 }),
       porn: r({ id: 'porn', kind: 'avoid', name: 'Porn', countable: false, showOnToday: false, order: 12 }),
     },
-    days: {}, tasks: {}, recurring: {}, habitLog: {}, weeks: {},
+    // Recurring needs (step 4). Examples; edit or delete them. No start date = due from the first day you see them.
+    recurring: {
+      groceries: r({ id: 'groceries', title: 'Groceries', category: 'chore', sub: 'errands', note: '', order: 1,
+        rule: { every: 'week', weekdays: ['Sat'] }, start: null, lastDone: null, history: [], snoozeUntil: null }),
+      laundry: r({ id: 'laundry', title: 'Laundry', category: 'chore', sub: 'home', note: '', order: 2,
+        rule: { every: 'days', n: 5 }, start: null, lastDone: null, history: [], snoozeUntil: null }),
+      rent: r({ id: 'rent', title: 'Pay rent', category: 'personal', sub: 'money', note: '', order: 3,
+        rule: { every: 'month', monthDay: 1 }, start: null, lastDone: null, history: [], snoozeUntil: null }),
+    },
+    days: {}, tasks: {}, habitLog: {}, weeks: {},
   };
 }
 

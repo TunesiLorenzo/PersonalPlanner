@@ -451,3 +451,22 @@ button:active:not(:disabled) { transform: scale(0.97); }
 .eyebrow a { color: inherit; text-decoration: none; }
 .eyebrow a:hover { color: var(--accent); }
 .card-head a.link-btn { text-decoration: none; }
+
+/* ---------- Step 4: counted routine items, partial ---------- */
+.seg-btn.on.part { background: color-mix(in srgb, var(--heat-full) 18%, transparent); color: var(--heat-full); }
+/* Partly done: the cell fills from the bottom to the share done, so it reads without colour. */
+.hcell.s-partial { background: linear-gradient(to top, var(--heat-full) var(--frac, 50%), var(--surface-2) var(--frac, 50%)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--heat-full) 55%, transparent); }
+.counter { display: flex; align-items: center; gap: 8px; }
+.counter .icon-btn { border: 1px solid var(--border); flex: 0 0 auto; }
+.counter .icon-btn.plus { border-color: color-mix(in srgb, var(--accent) 50%, var(--border)); color: var(--accent); }
+.counter .chip-btn { margin-left: auto; }
+.chip-btn.on-bad { background: color-mix(in srgb, var(--bad) 20%, var(--surface-2)); border-color: var(--bad); color: var(--bad); }
+.count-dots { display: flex; flex-wrap: wrap; gap: 4px; flex: 1 1 auto; min-width: 0; }
+.count-dots .dot { width: 12px; height: 12px; border-radius: 50%; background: var(--surface-2); box-shadow: inset 0 0 0 1px var(--border); transition: background 0.2s, transform 0.2s; }
+.count-dots .dot.on { background: var(--heat-full); box-shadow: none; }
+.count-dots .dot.min-mark { box-shadow: 0 0 0 2px var(--meh); }
+.count-dots .dot.on.min-mark { box-shadow: 0 0 0 2px var(--meh); }
+.count-num { font-variant-numeric: tabular-nums; min-width: 3.2em; text-align: center; color: var(--muted); font-size: 14px; }
+.counter.s-full .count-num { color: var(--accent); font-weight: 600; }
+@media (prefers-reduced-motion: no-preference) { .count-dots .dot.on { animation: dot-pop 0.25s ease-out; } }
+@keyframes dot-pop { 0% { transform: scale(0.6); } 70% { transform: scale(1.2); } 100% { transform: scale(1); } }

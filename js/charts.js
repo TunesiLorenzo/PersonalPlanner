@@ -128,18 +128,20 @@ export function HBars({ rows }) {
 
 // ---------- habit cells ----------
 export const STATUS_TEXT = {
-  full: 'Done', min: 'Bad-day minimum', miss: 'Missed', clean: 'Clean', slip: 'Slipped',
+  full: 'Done', min: 'Bad-day minimum', partial: 'Partly done', miss: 'Missed', clean: 'Clean', slip: 'Slipped',
   off: 'Not scheduled', future: '', null: 'No entry',
 };
-export function Cell({ status, date, name, extra }) {
+// frac: share done (0..1) for partial cells; drawn as a fill level, so it reads without colour.
+export function Cell({ status, date, name, extra, frac }) {
   const s = status ?? 'none';
-  return html`<span class="hcell s-${s}" ...${status === 'future' ? {} : tipProps(`${name} · ${shortDate(date)}`, [{ value: STATUS_TEXT[status ?? 'null'], label: extra || '' }])}>
+  const style = s === 'partial' ? { '--frac': `${Math.round((frac ?? 0.5) * 100)}%` } : null;
+  return html`<span class="hcell s-${s}" style=${style} ...${status === 'future' ? {} : tipProps(`${name} · ${shortDate(date)}`, [{ value: STATUS_TEXT[status ?? 'null'], label: extra || '' }])}>
     ${(s === 'miss' || s === 'slip') && html`<i aria-hidden="true">×</i>`}
   </span>`;
 }
 
 // Calendar heatmap: weeks as columns, Mon..Sun rows.
-export function CalendarHeat({ dates, statusOf, name, extraOf }) {
+export function CalendarHeat({ dates, statusOf, name, extraOf, fracOf }) {
   const first = dates[0];
   const lead = (parse(first).getDay() + 6) % 7; // Monday-based offset
   const cells = [...Array(lead).fill(null), ...dates];
@@ -148,14 +150,14 @@ export function CalendarHeat({ dates, statusOf, name, extraOf }) {
     <div class="calheat" style=${{ '--weeks': weeks }}>
       ${['M', 'T', 'W', 'T', 'F', 'S', 'S'].map((d, i) => html`<span class="calheat-day" style=${{ gridRow: i + 1 }}>${d}</span>`)}
       ${cells.map((d, i) => d
-        ? html`<span key=${d} style=${{ gridRow: (i % 7) + 1, gridColumn: Math.floor(i / 7) + 2 }}><${Cell} status=${statusOf(d)} date=${d} name=${name} extra=${extraOf?.(d)} /></span>`
+        ? html`<span key=${d} style=${{ gridRow: (i % 7) + 1, gridColumn: Math.floor(i / 7) + 2 }}><${Cell} status=${statusOf(d)} date=${d} name=${name} extra=${extraOf?.(d)} frac=${fracOf?.(d)} /></span>`
         : html`<span key=${'pad' + i} style=${{ gridRow: (i % 7) + 1, gridColumn: Math.floor(i / 7) + 2 }}></span>`)}
     </div>`;
 }
 
 export function HeatLegend({ avoid = false }) {
   const items = avoid ? [['clean', 'Clean'], ['slip', 'Slipped'], ['none', 'No entry']]
-    : [['full', 'Done'], ['min', 'Bad-day min'], ['miss', 'Missed'], ['none', 'No entry'], ['off', 'Not scheduled']];
+    : [['full', 'Done'], ['min', 'Bad-day min'], ['partial', 'Partly done'], ['miss', 'Missed'], ['none', 'No entry'], ['off', 'Not scheduled']];
   return html`<div class="heat-legend">${items.map(([s, l]) => html`
     <span><span class="hcell s-${s} legend">${(s === 'miss' || s === 'slip') && html`<i>×</i>`}</span>${l}</span>`)}</div>`;
 }

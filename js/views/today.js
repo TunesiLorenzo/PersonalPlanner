@@ -2,6 +2,7 @@ import { html, useState, useRef, useEffect } from '../vendor/preact-htm.js';
 import { get, getDoc } from '../store.js';
 import {
   dayInfo, setDay, addToTop3, removeFromTop3, habitStatus, habitEntry, setHabit, carriedOver, tasksWhen,
+  targetOf, minCountOf, statusForCount, setHabitCount,
   sortTasks, addTask, parseQuick, today, openTasks, deadlineState, routineFor, avoidHabits, SLOTS, typeOptions,
 } from '../model.js';
 import { prettyDate, toMin, logicalNowMin, duration } from '../dates.js';
@@ -9,6 +10,8 @@ import { syncStatus, describeStatus } from '../sync.js';
 import { Segmented, TaskRow, MoveActions, SmartActions, Sheet, showSheet, closeSheet, primeKeyboard, celebrate } from '../ui.js';
 import { streaks, missedYesterday, dayProgress } from '../stats.js';
 import { Ring } from '../charts.js';
+import { dueNow, doneOnDate } from '../recurring.js';
+import { RecurringRow } from './recurring.js';
 
 export function TodayView() {
   const date = today();
@@ -24,6 +27,9 @@ export function TodayView() {
   const avoid = avoidHabits().filter((h) => h.showOnToday !== false);
   const progress = dayProgress(date);
   const missed = missedYesterday(date);
+  const due = dueNow(date);
+  const dueIds = new Set(due.map((r) => r.id));
+  const chores = [...due, ...doneOnDate(date).filter((r) => !dueIds.has(r.id))];
 
   return html`
     <header class="page-head">
@@ -43,7 +49,7 @@ export function TodayView() {
     ${missed.map((h) => html`
       <div class="banner" role="note">
         <strong>Never miss twice.</strong> You missed <em>${h.name}</em> yesterday.
-        ${h.minimum ? html` Even the bad-day minimum counts today: ${h.minimum}.` : ' Do any version of it today.'}
+        ${h.minimum && !h.noMin ? html` Even the bad-day minimum counts today: ${h.minimum}.` : ' Do any version of it today.'}
       </div>`)}
 
     <${RoutineCard} title="Morning" items=${morning} date=${date} />
@@ -94,6 +100,12 @@ export function TodayView() {
         </ul>
       </section>`}
 
+    ${chores.length > 0 && html`
+      <section class="card">
+        <div class="card-head"><h2>Chores & bills</h2><a class="link-btn small" href="#/recurring">All</a></div>
+        <ul class="tasks">${chores.map((r) => html`<${RecurringRow} key=${r.id} r=${r} date=${date} />`)}</ul>
+      </section>`}
+
     <${RoutineCard} title="During the day" items=${daytime} date=${date} />
     <${RoutineCard} title="Evening" items=${evening} date=${date} />
 
@@ -122,25 +134,58 @@ export function HabitCheck({ habit, date }) {
   const status = habitStatus(date, habit);
   const wake = habit.builtin === 'wake';
   const title = wake ? `Woke up by ${getDoc().settings.wakeTime}?` : habit.name;
-  const labels = wake ? ['On time', 'Bad-day min', 'Missed'] : ['Done', 'Bad-day min', 'Missed'];
   const streak = date === today() ? streaks(habit).current : 0;
-  const onChange = (v, e) => {
-    setHabit(date, habit.id, v);
+  const counted = !habit.builtin && targetOf(habit) > 1;
+  const cheer = (v, el) => {
     if (v !== 'full' && v !== 'min') return;
     const n = streaks(habit).current;
-    celebrate(e?.target, v === 'min' ? 'Bad-day minimum still counts.' : n >= 2 ? `${habit.name}: ${n} days in a row` : null);
+    celebrate(el, v === 'min' ? 'Bad-day minimum still counts.' : n >= 2 ? `${habit.name}: ${n} days in a row` : null);
   };
+  const onChange = (v, e) => { setHabit(date, habit.id, v); cheer(v, e?.target); };
+  const minText = counted
+    ? (minCountOf(habit) && `Bad-day minimum: ${minCountOf(habit)} of ${targetOf(habit)}${habit.minimum ? ' · ' + habit.minimum : ''}`)
+    : (!habit.noMin && habit.minimum && `Bad-day minimum: ${habit.minimum}`);
+  const options = [{ v: 'full', label: wake ? 'On time' : 'Done', cls: 'ok' }];
+  if (!habit.noMin) options.push({ v: 'min', label: 'Bad-day min', cls: 'meh' });
+  if (habit.partial && !wake) options.push({ v: 'partial', label: 'Partly', cls: 'part' });
+  options.push({ v: 'miss', label: 'Missed', cls: 'bad' });
   return html`
     <div class="check-row">
       <div class="check-head">
         <div>
           <div class="check-title">${title}${habit.time && !wake && html` <span class="muted small">· ${habit.time}</span>`}</div>
-          ${habit.minimum && html`<div class="muted small">Bad-day minimum: ${habit.minimum}</div>`}
+          ${minText && html`<div class="muted small">${minText}</div>`}
         </div>
-        ${streak >= 2 && html`<span class="streak ${status ? '' : 'at-risk'}" title="Current streak">${streak} d</span>`}
+        ${streak >= 2 && html`<span class="streak ${status && status !== 'partial' ? '' : 'at-risk'}" title="Current streak">${streak} d</span>`}
       </div>
-      <${Segmented} small clearable value=${status} onChange=${onChange}
-        options=${[{ v: 'full', label: labels[0], cls: 'ok' }, { v: 'min', label: labels[1], cls: 'meh' }, { v: 'miss', label: labels[2], cls: 'bad' }]} />
+      ${counted
+        ? html`<${CountCheck} habit=${habit} date=${date} status=${status} onDone=${cheer} />`
+        : html`<${Segmented} small clearable value=${status} onChange=${onChange} options=${options} />`}
+    </div>`;
+}
+
+// Routine item done several times a day: tap + each time, the dots fill up.
+function CountCheck({ habit, date, status, onDone }) {
+  const target = targetOf(habit);
+  const min = minCountOf(habit);
+  const count = status === 'miss' ? 0 : (habitEntry(date, habit.id)?.count ?? (status === 'full' ? target : 0));
+  const set = (c, el) => {
+    const before = statusForCount(habit, count);
+    setHabitCount(date, habit, c);
+    const after = statusForCount(habit, Math.max(0, Math.min(99, c)));
+    if (after !== before) onDone(after, el);
+  };
+  const dots = Array.from({ length: Math.min(target, 12) }, (_, i) => {
+    const step = target <= 12 ? i + 1 : Math.round(((i + 1) * target) / 12);
+    return html`<span class="dot ${count >= step ? 'on' : ''} ${min && step === min ? 'min-mark' : ''}"></span>`;
+  });
+  return html`
+    <div class="counter s-${status || 'none'}">
+      <button class="icon-btn" aria-label="One less" disabled=${count <= 0} onClick=${(e) => set(count - 1, e.currentTarget)}>−</button>
+      <div class="count-dots" role="img" aria-label=${`${count} of ${target}`}>${dots}</div>
+      <span class="count-num">${count}/${target}</span>
+      <button class="icon-btn plus" aria-label="One more" onClick=${(e) => set(count + 1, e.currentTarget)}>+</button>
+      <button class="chip-btn ${status === 'miss' ? 'on-bad' : ''}" onClick=${() => (status === 'miss' ? setHabit(date, habit.id, null, { count: 0 }) : setHabit(date, habit.id, 'miss', { count: 0 }))}>Missed</button>
     </div>`;
 }
 

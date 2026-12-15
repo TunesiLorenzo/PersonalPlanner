@@ -1,7 +1,19 @@
 // Derived numbers for the Progress tab, the Log and the Today streaks.
 import { getDoc, list, get } from './store.js';
 import { logicalToday, addDays } from './dates.js';
-import { today, habits, habitStatus, scheduledOn, dayInfo, catOf, routineFor, SLOTS } from './model.js';
+import { today, habits, habitStatus, scheduledOn, dayInfo, catOf, routineFor, SLOTS, targetOf, habitEntry } from './model.js';
+
+// Cell helpers for routine items: how full a partial day was, and an "n/target" label.
+export function fracOn(h, d) {
+  const t = targetOf(h);
+  if (t <= 1) return 0.5;
+  return Math.min(1, (habitEntry(d, h.id)?.count || 0) / t);
+}
+export function cellExtra(h, d) {
+  if (h.countable) { const c = countOn(h, d); return c ? `${c} ${h.unit || ''}` : ''; }
+  if (targetOf(h) > 1) { const e = habitEntry(d, h.id); return e?.count != null ? `${e.count} of ${targetOf(h)}` : ''; }
+  return '';
+}
 
 export const logicalDateOf = (ts) => logicalToday(getDoc().settings.dayStartsAt, new Date(ts));
 
@@ -43,7 +55,7 @@ export function streaks(h, ref = today()) {
   let best = 0, run = 0;
   for (let d = historyStart(h, ref); d <= ref; d = addDays(d, 1)) {
     const s = dayStatus(h, d, ref);
-    if (s === 'off') continue;
+    if (s === 'off' || s === 'partial') continue; // partial holds a streak: no break, no extra day
     if (isGood(h, s)) { run++; if (run > best) best = run; }
     else if (!(d === ref && s == null)) run = 0;
   }
@@ -58,6 +70,7 @@ export function rate(h, dates, ref = today()) {
     if (s === 'off' || s === 'future' || (d === ref && s == null)) continue;
     total++;
     if (isGood(h, s)) good++;
+    else if (s === 'partial') good += 0.5;
   }
   return { good, total, pct: total ? Math.round((good / total) * 100) : null };
 }

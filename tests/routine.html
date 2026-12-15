@@ -1,0 +1,105 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../css/app.css"></head><body>
+<script>if (!['localhost', '127.0.0.1'].includes(location.hostname)) { document.write('Tests only run locally: they wipe this browser\'s planner data.'); throw new Error('not local'); }</script>
+<div id="app"></div><pre id="out"></pre>
+<script type="module">
+// Routine items done several times a day, partial completion, no bad-day minimum.
+localStorage.clear();
+const out = []; const log = (ok, m) => out.push((ok ? 'PASS ' : 'FAIL ') + m);
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+const $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)];
+const btn = (txt, root = document) => [...root.querySelectorAll('button')].find(b => b.textContent.trim().startsWith(txt));
+const input = (el, v) => { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); };
+window.confirm = () => true;
+try {
+  const store = await import('../js/store.js'); const m = await import('../js/model.js'); const S = await import('../js/stats.js');
+  const D = await import('../js/dates.js');
+  const t = m.today();
+
+  // --- model ---
+  const water = { id: 'w', kind: 'build', target: 8 };
+  log(m.targetOf(water) === 8 && m.minCountOf(water) === 4, 'target 8 -> default minimum 4');
+  log(m.statusForCount(water, 8) === 'full' && m.statusForCount(water, 5) === 'min' && m.statusForCount(water, 2) === 'partial' && m.statusForCount(water, 0) === null, 'count -> full / min / partial / none');
+  log(m.statusForCount({ ...water, noMin: true }, 6) === 'partial', 'without a minimum, 6 of 8 is partial');
+  log(m.statusForCount({ ...water, minCount: 99 }, 7) === 'partial' && m.minCountOf({ ...water, minCount: 99 }) === 8, 'minCount is capped at the target');
+  log(m.targetOf({}) === 1 && m.statusForCount({}, 1) === 'full', 'plain items have target 1');
+
+  // --- streaks + rate: partial holds a streak but adds no day; counts half ---
+  const hid = m.addHabit('build');
+  store.put('habits', hid, { name: 'Stretch', slot: 'evening', days: [], dayTypes: [], showOnToday: true, partial: true });
+  const h = () => store.get('habits', hid);
+  const d = (n) => D.addDays(t, -n);
+  m.setHabit(d(4), hid, 'full'); m.setHabit(d(3), hid, 'full'); m.setHabit(d(2), hid, 'partial'); m.setHabit(d(1), hid, 'full');
+  log(S.streaks(h(), t).current === 3, 'partial day neither breaks nor extends the streak (3)');
+  m.setHabit(d(2), hid, 'miss');
+  log(S.streaks(h(), t).current === 1, 'a miss there would have broken it (1)');
+  m.setHabit(d(2), hid, 'partial');
+  const r = S.rate(h(), [d(4), d(3), d(2), d(1)], t);
+  log(r.good === 3.5 && r.pct === 88, 'rate counts partial as half (3.5 of 4)');
+
+  // --- Today UI: Partly button, no-min hides Bad-day min ---
+  await import('../js/app.js'); await sleep(120);
+  const rowOf = (name) => $$('.check-row').find((x) => x.querySelector('.check-title')?.textContent.startsWith(name));
+  log(!!btn('Partly', rowOf('Stretch')) && !!btn('Bad-day min', rowOf('Stretch')), 'Partly option shows when allowed');
+  btn('Partly', rowOf('Stretch')).click(); await sleep(50);
+  log(m.habitStatus(t, h()) === 'partial', 'tapping Partly logs partial');
+  store.put('habits', hid, { noMin: true }); await sleep(50);
+  log(!btn('Bad-day min', rowOf('Stretch')) && !rowOf('Stretch').textContent.includes('Bad-day minimum'), 'noMin removes the bad-day option and text');
+
+  // --- counter item ---
+  const cid = m.addHabit('build');
+  store.put('habits', cid, { name: 'Glass of water', slot: 'daytime', days: [], dayTypes: [], showOnToday: true, target: 6, minCount: 3 });
+  await sleep(60);
+  const row = () => rowOf('Glass of water');
+  log(row()?.querySelectorAll('.count-dots .dot').length === 6 && row().textContent.includes('0/6'), 'counter shows 6 dots and 0/6');
+  log(row().textContent.includes('Bad-day minimum: 3 of 6'), 'shows the counted minimum');
+  const plus = () => row().querySelector('[aria-label="One more"]');
+  plus().click(); await sleep(30); plus().click(); await sleep(30);
+  log(m.habitStatus(t, store.get('habits', cid)) === 'partial' && row().textContent.includes('2/6'), '2 taps = partial, 2/6');
+  plus().click(); await sleep(30);
+  log(m.habitStatus(t, store.get('habits', cid)) === 'min', '3 taps = bad-day minimum');
+  for (let i = 0; i < 3; i++) { plus().click(); await sleep(30); }
+  log(m.habitStatus(t, store.get('habits', cid)) === 'full' && row().querySelectorAll('.dot.on').length === 6, '6 taps = done, all dots on');
+  row().querySelector('[aria-label="One less"]').click(); await sleep(30);
+  log(m.habitEntry(t, cid).count === 5 && m.habitStatus(t, store.get('habits', cid)) === 'min', 'minus steps back');
+  btn('Missed', row()).click(); await sleep(30);
+  log(m.habitStatus(t, store.get('habits', cid)) === 'miss' && row().textContent.includes('0/6'), 'Missed resets to 0 and logs a miss');
+  btn('Missed', row()).click(); await sleep(30);
+  log(m.habitStatus(t, store.get('habits', cid)) === null, 'tapping Missed again clears it');
+  plus().click(); await sleep(30);
+  log(S.fracOn(store.get('habits', cid), t) > 0.16 && S.fracOn(store.get('habits', cid), t) < 0.17 && S.cellExtra(store.get('habits', cid), t) === '1 of 6', 'cell fill + tooltip text for counted days');
+
+  // --- editor ---
+  location.hash = '#/habits'; await sleep(120);
+  [...$$('.habit-main')].find(x => x.textContent.startsWith('Exercise')).click(); await sleep(60);
+  const sheet = () => $('.sheet');
+  log(sheet().querySelector('[data-test=target]')?.textContent === '1×' && !!sheet().querySelector('input[name=partial]'), 'editor: 1× and a Partly checkbox');
+  sheet().querySelector('[aria-label="More times"]').click(); await sleep(30);
+  sheet().querySelector('[aria-label="More times"]').click(); await sleep(30);
+  log(sheet().querySelector('[data-test=target]').textContent === '3×' && !sheet().querySelector('input[name=partial]') && !!sheet().querySelector('input[name=minCount]'), 'target 3: minimum becomes a count, Partly checkbox hides');
+  input(sheet().querySelector('input[name=minCount]'), '1'); await sleep(30);
+  sheet().querySelector('input[name=hasMin]').click(); await sleep(30);
+  log(!sheet().querySelector('input[name=minCount]'), 'unticking the minimum hides its fields');
+  btn('Save', sheet()).click(); await sleep(60);
+  const ex = store.get('habits', 'exercise');
+  log(ex.target === 3 && ex.noMin === true && ex.minCount === 1, 'saved: target 3, no minimum');
+  log([...$$('.habit-main')].find(x => x.textContent.startsWith('Exercise')).textContent.includes('3× a day') , 'list shows 3× a day');
+  log([...$$('.habit-main')].find(x => x.textContent.startsWith('Exercise')).textContent.includes('No bad-day minimum'), 'list says no bad-day minimum');
+
+  // top3: must-do only = partial when the minimum is off
+  [...$$('.habit-main')].find(x => x.textContent.startsWith('Top 3')).click(); await sleep(60);
+  sheet().querySelector('input[name=hasMin]').click(); await sleep(30);
+  btn('Save', sheet()).click(); await sleep(60);
+  const a = m.addTask({ title: 'A', when: t }), b = m.addTask({ title: 'B', when: t });
+  m.addToTop3(t, a); m.addToTop3(t, b); m.setDay(t, { mustDo: a });
+  m.toggleDone(store.get('tasks', a));
+  log(m.habitStatus(t, store.get('habits', 'top3')) === 'partial', 'top 3 with must-do only = partial when minimum is off');
+
+  // Progress shows partial cells
+  m.setHabit(d(1), cid, 'partial', { count: 3 });
+  location.hash = '#/progress'; await sleep(150);
+  const pc = $('.hcell.s-partial');
+  log(!!pc && /\d+%/.test(pc.style.getPropertyValue('--frac')), 'progress matrix draws partial cells with a fill level');
+  log([...$$('.legend-item, .heat-legend *')].some(x => x.textContent.includes('Partly done')) || document.querySelector('#app').textContent.includes('Partly done'), 'legend explains Partly done');
+} catch (e) { out.push('ERROR ' + e.stack); }
+document.getElementById('out').textContent = 'RESULTS\n' + out.join('\n') + '\nEND';
+</script></body></html>

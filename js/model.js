@@ -229,14 +229,14 @@ export function routineFor(date, slot, dayType) {
 }
 export const avoidHabits = () => habits().filter((h) => h.kind === 'avoid');
 
-// build: 'full' | 'min' | 'miss' | null;  avoid: 'clean' | 'slip' | null
+// build: 'full' | 'min' | 'partial' | 'miss' | null;  avoid: 'clean' | 'slip' | null
 export function habitStatus(date, habit) {
   if (habit.builtin === 'top3') {
     const info = dayInfo(date);
     if (!info.top3.length) return date < today() ? 'miss' : null;
     const tasks = info.top3.map((id) => get('tasks', id));
     if (tasks.every((t) => t.done)) return 'full';
-    if (get('tasks', info.mustDo)?.done) return 'min';
+    if (get('tasks', info.mustDo)?.done) return habit.noMin ? 'partial' : 'min';
     return date < today() ? 'miss' : null;
   }
   return get('habitLog', `${date}|${habit.id}`)?.status || null;
@@ -245,6 +245,20 @@ export const habitEntry = (date, habitId) => get('habitLog', `${date}|${habitId}
 
 export const setHabit = (date, habitId, status, extra = {}) =>
   put('habitLog', `${date}|${habitId}`, { date, habit: habitId, status, ...extra });
+
+// Routine items done several times a day ("Drink water x8").
+export const targetOf = (h) => Math.max(1, Number(h.target) || 1);
+export const minCountOf = (h) => (h.noMin ? null : Math.min(targetOf(h), Math.max(1, Number(h.minCount) || Math.ceil(targetOf(h) / 2))));
+export function statusForCount(h, count) {
+  if (count >= targetOf(h)) return 'full';
+  const min = minCountOf(h);
+  if (min && count >= min) return 'min';
+  return count > 0 ? 'partial' : null;
+}
+export function setHabitCount(date, h, count) {
+  const c = Math.max(0, Math.min(99, count));
+  setHabit(date, h.id, statusForCount(h, c), { count: c });
+}
 
 export function addHabit(kind) {
   const id = uid();

@@ -1,0 +1,104 @@
+<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="../css/app.css"></head><body>
+<script>if (!['localhost', '127.0.0.1'].includes(location.hostname)) { document.write('Tests only run locally: they wipe this browser\'s planner data.'); throw new Error('not local'); }</script>
+<div id="app"></div><pre id="out"></pre>
+<script type="module">
+// Step 4: recurring needs (chores, errands, bills).
+localStorage.clear();
+const out = []; const log = (ok, m) => out.push((ok ? 'PASS ' : 'FAIL ') + m);
+const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+const $ = (s) => document.querySelector(s), $$ = (s) => [...document.querySelectorAll(s)];
+const btn = (txt, root = document) => [...root.querySelectorAll('button')].find(b => b.textContent.trim().startsWith(txt));
+const input = (el, v) => { el.value = v; el.dispatchEvent(new Event('input', { bubbles: true })); };
+window.confirm = () => true;
+try {
+  const store = await import('../js/store.js'); const m = await import('../js/model.js'); const R = await import('../js/recurring.js');
+  const D = await import('../js/dates.js');
+  const t = m.today();
+
+  // --- rules (fixed dates) ---
+  const days = { rule: { every: 'days', n: 4 } };
+  log(R.nextDue({ ...days, lastDone: '2026-03-01' }) === '2026-03-05', 'every 4 days counts from the last time');
+  log(R.nextDue({ ...days, start: '2026-03-02' }, '2026-03-10') === '2026-03-02', 'never done: due from its start');
+  const sat = { rule: { every: 'week', weekdays: ['Sat'] } };
+  log(R.nextDue({ ...sat, lastDone: '2026-03-07' }) === '2026-03-14', 'weekly Sat after a Saturday -> next Saturday');
+  log(R.nextDue({ ...sat, start: '2026-03-04' }, '2026-03-20') === '2026-03-07', 'never done: first Saturday after start (stays overdue)');
+  log(R.nextDue({ rule: { every: 'week', weekdays: ['Tue', 'Fri'] }, lastDone: '2026-03-03' }) === '2026-03-06', 'two weekdays: the next one');
+  const m31 = { rule: { every: 'month', monthDay: 31 } };
+  log(R.nextDue({ ...m31, lastDone: '2026-01-31' }) === '2026-02-28', 'the 31st becomes Feb 28');
+  log(R.nextDue({ ...m31, lastDone: '2026-02-28' }) === '2026-03-31', 'and back to Mar 31');
+  log(R.nextDue({ rule: { every: 'month', monthDay: 1 }, lastDone: '2026-03-01' }) === '2026-04-01', 'monthly on the 1st');
+  log(R.nextDue({ rule: { every: 'month', monthDay: 1 }, lastDone: '2026-02-26' }) === '2026-03-01', 'paid early: next one is still the 1st');
+  log(R.dueDate({ ...days, lastDone: '2026-03-01', snoozeUntil: '2026-03-08' }) === '2026-03-08', 'snooze pushes the due date');
+  const od = R.dueInfo({ ...days, lastDone: '2026-03-01' }, '2026-03-08');
+  log(od.state === 'overdue' && od.days === -3 && od.label === '3 days overdue', 'overdue state + label');
+  log(R.ruleText({ every: 'month', monthDay: 22 }) === 'Monthly on the 22nd' && R.ruleText({ every: 'week', weekdays: ['Sat', 'Mon'] }) === 'Every Mon, Sat', 'rule text');
+
+  // --- seeds ---
+  log(['groceries', 'laundry', 'rent'].every((id) => store.get('recurring', id)), 'example chores and bills are seeded');
+  log(R.dueInfo(store.get('recurring', 'laundry'), t).days === 0, 'never-done laundry is due today');
+
+  // --- complete / undo / snooze ---
+  const laundry = () => store.get('recurring', 'laundry');
+  R.completeRecurring(laundry(), t);
+  log(laundry().lastDone === t && R.dueInfo(laundry(), t).days === 5 && laundry().updatedAt > 0, 'done: next in 5 days, syncs as a change');
+  R.undoRecurring(laundry(), t);
+  log(laundry().lastDone === null && R.dueInfo(laundry(), t).days === 0, 'undo puts it back');
+
+  // --- Today card ---
+  await import('../js/app.js'); await sleep(120);
+  const card = () => $$('.card').find((c) => c.querySelector('h2')?.textContent === 'Chores & bills');
+  const rowOf = (name) => [...(card()?.querySelectorAll('li.rec') || [])].find((li) => li.textContent.includes(name));
+  log(!!rowOf('Laundry') && rowOf('Laundry').textContent.includes('due today'), 'Today shows due chores');
+  rowOf('Laundry').querySelector('.check').click(); await sleep(60);
+  log(laundry().lastDone === t && rowOf('Laundry')?.classList.contains('done'), 'ticking on Today marks it done and keeps it visible');
+  rowOf('Laundry').querySelector('.check').click(); await sleep(60);
+  log(laundry().lastDone === null, 'tick again to undo');
+  btn('Tmrw', rowOf('Laundry')).click(); await sleep(60);
+  log(!rowOf('Laundry') && R.dueInfo(laundry(), t).days === 1, 'snooze moves it to tomorrow');
+
+  // --- Week section ---
+  location.hash = '#/week'; await sleep(120);
+  const lastDay = D.weekDates(t)[6];
+  log(!!card(), 'Week has a chores card');
+  log(!!rowOf('Laundry') === (lastDay > t), 'snoozed laundry listed in Week if tomorrow is this week');
+
+  // --- manage page: add, edit, delete ---
+  location.hash = '#/recurring'; await sleep(120);
+  log($('h1').textContent === 'Chores & bills' && $$('.tab.on')[0]?.textContent.includes('Week'), 'manage page, Week tab lit');
+  btn('+ Add a chore or bill').click(); await sleep(60);
+  const sh = () => $('.sheet');
+  input(sh().querySelector('input[name=title]'), 'Water the plants');
+  btn('Every N days', sh()).click(); await sleep(30);
+  input(sh().querySelector('input[name=n]'), '3');
+  input(sh().querySelector('input[name=lastDone]'), D.addDays(t, -1)); await sleep(40);
+  log(sh().querySelector('[data-test=preview]').textContent.includes('Every 3 days'), 'editor previews the rule');
+  btn('Save', sh()).click(); await sleep(60);
+  const plants = R.recurringItems().find((r) => r.title === 'Water the plants');
+  log(plants && R.dueInfo(plants, t).days === 2 && plants.history.length === 1, 'new item: last done yesterday -> due in 2 days');
+  log([...$$('li.rec')].some((li) => li.textContent.includes('Water the plants')), 'listed on the manage page');
+
+  [...$$('li.rec .task-main')].find((x) => x.textContent.includes('Pay rent')).click(); await sleep(60);
+  btn('Monthly', sh()).click(); await sleep(20);
+  input(sh().querySelector('input[name=monthDay]'), '15'); await sleep(30);
+  btn('Save', sh()).click(); await sleep(60);
+  const rent = store.get('recurring', 'rent');
+  log(rent.rule.every === 'month' && rent.rule.monthDay === 15 && rent.rule.n === undefined, 'edit saves a clean rule');
+
+  [...$$('li.rec .task-main')].find((x) => x.textContent.includes('Groceries')).click(); await sleep(60);
+  btn('Delete', sh()).click(); await sleep(60);
+  log(!store.get('recurring', 'groceries') && store.getDoc().recurring.groceries.deleted, 'delete leaves a tombstone for sync');
+
+  // --- log ---
+  R.completeRecurring(plants, t);
+  location.hash = '#/log'; await sleep(150);
+  const todayLog = $('.log-day.is-today');
+  log(todayLog?.textContent.includes('↻ 1') && todayLog.textContent.includes('Water the plants'), 'Log shows chores done that day');
+  btn('Undo', [...todayLog.querySelectorAll('.log-tasks li')].find((li) => li.textContent.includes('Water the plants'))).click(); await sleep(60);
+  log(!R.doneOn(store.get('recurring', plants.id), t), 'undo from the Log');
+
+  // --- sync merge keeps the newer record ---
+  const a = { recurring: { x: { id: 'x', title: 'Old', updatedAt: 1 } } }, b = { recurring: { x: { id: 'x', title: 'New', updatedAt: 2 } } };
+  log(store.mergeDocs(a, b).recurring.x.title === 'New' && store.mergeDocs(b, a).recurring.x.title === 'New', 'merge keeps the newer chore');
+} catch (e) { out.push('ERROR ' + e.stack); }
+document.getElementById('out').textContent = 'RESULTS\n' + out.join('\n') + '\nEND';
+</script></body></html>

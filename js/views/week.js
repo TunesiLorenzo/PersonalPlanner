@@ -1,8 +1,10 @@
 import { html } from '../vendor/preact-htm.js';
 import { list } from '../store.js';
 import { tasksWhen, sortTasks, dayInfo, today, setDay, typeOptions } from '../model.js';
-import { weekDates, shortDate, isDate, isoWeekId } from '../dates.js';
+import { weekDates, shortDate, isDate, isoWeekId, daysBetween } from '../dates.js';
 import { TaskRow, SmartActions, Segmented } from '../ui.js';
+import { dueNow, dueWithin } from '../recurring.js';
+import { RecurringRow, editRecurring } from './recurring.js';
 
 export function WeekView() {
   const t0 = today();
@@ -11,6 +13,7 @@ export function WeekView() {
   const bucket = sortTasks(tasksWhen('week'));
   const all = list('tasks');
   const later = sortTasks(all.filter((t) => !t.done && isDate(t.when) && t.when > lastDay));
+  const chores = [...dueNow(t0), ...dueWithin(daysBetween(t0, lastDay), t0)];
 
   return html`
     <header class="page-head">
@@ -22,6 +25,13 @@ export function WeekView() {
       <div class="card-head"><h2>This week</h2><span class="muted small">no day yet</span></div>
       ${bucket.length === 0 ? html`<p class="muted small">Nothing unscheduled for this week.</p>` : html`
         <ul class="tasks">${bucket.map((t) => html`<${TaskRow} t=${t}><${SmartActions} t=${t} /><//>`)}</ul>`}
+    </section>
+
+    <section class="card">
+      <div class="card-head"><h2>Chores & bills</h2><a class="link-btn small" href="#/recurring">Manage</a></div>
+      ${chores.length === 0 ? html`<p class="muted small">Nothing recurring due this week.</p>` : html`
+        <ul class="tasks">${chores.map((r) => html`<${RecurringRow} key=${r.id} r=${r} />`)}</ul>`}
+      <button class="slot-btn" onClick=${() => editRecurring(null)}>+ Add a chore or bill</button>
     </section>
 
     ${dates.filter((d) => d >= t0).map((d) => {

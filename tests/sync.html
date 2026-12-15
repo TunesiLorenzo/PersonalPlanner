@@ -35,7 +35,9 @@ try {
   log(stA[0] === 'ok' && stA[1] === false, 'A: first sync ok, nothing left dirty');
 
   // Device B connects through the Settings UI: wrong key first.
-  await run('B', `location.hash = '#/more'; for (let i = 0; i < 40 && !document.querySelector('input[name=url]'); i++) await sleep(50);
+  await run('B', `location.hash = '#/more'; const ui = await import('../js/ui.js');
+    // headless iframes can miss hashchange: keep nudging a re-render (no data changes) until Settings shows
+    for (let i = 0; i < 100 && !document.querySelector('input[name=url]'); i++) { ui.closeSheet(); await sleep(50); }
     const f = document.querySelector('form.form input[name=url]').form;
     f.elements.url.value = '${URL_B}'; f.elements.key.value = 'nope'; f.requestSubmit(); await sleep(300);`);
   log((await run('B', `return document.querySelector('.error-text')?.textContent`)) === 'Wrong sync key', 'B: wrong key shows error');
