@@ -2,7 +2,7 @@ import { html } from '../vendor/preact-htm.js';
 import { list } from '../store.js';
 import { tasksWhen, sortTasks, dayInfo, today, setDay } from '../model.js';
 import { weekDates, shortDate, isDate, isoWeekId } from '../dates.js';
-import { TaskRow, MoveActions, Segmented } from '../ui.js';
+import { TaskRow, SmartActions, Segmented } from '../ui.js';
 
 export function WeekView() {
   const t0 = today();
@@ -21,7 +21,7 @@ export function WeekView() {
     <section class="card">
       <div class="card-head"><h2>This week</h2><span class="muted small">no day yet</span></div>
       ${bucket.length === 0 ? html`<p class="muted small">Nothing unscheduled for this week.</p>` : html`
-        <ul class="tasks">${bucket.map((t) => html`<${TaskRow} t=${t}><${MoveActions} t=${t} /><//>`)}</ul>`}
+        <ul class="tasks">${bucket.map((t) => html`<${TaskRow} t=${t}><${SmartActions} t=${t} /><//>`)}</ul>`}
     </section>
 
     ${dates.filter((d) => d >= t0).map((d) => {
@@ -35,14 +35,14 @@ export function WeekView() {
               options=${[{ v: 'uni', label: 'Uni' }, { v: 'home', label: 'Home' }]} />
           </div>
           ${ts.length === 0 ? html`<p class="muted small">No tasks.</p>` : html`
-            <ul class="tasks">${ts.map((t) => html`<${TaskRow} t=${t} highlight=${info.mustDo === t.id}><${MoveActions} t=${t} /><//>`)}</ul>`}
+            <ul class="tasks">${ts.map((t) => html`<${TaskRow} t=${t} highlight=${info.mustDo === t.id}><${SmartActions} t=${t} /><//>`)}</ul>`}
         </section>`;
     })}
 
     ${later.length > 0 && html`
       <section class="card">
         <div class="card-head"><h2>Later</h2></div>
-        <ul class="tasks">${later.map((t) => html`<${TaskRow} t=${t} showWhen><${MoveActions} t=${t} /><//>`)}</ul>
+        <ul class="tasks">${later.map((t) => html`<${TaskRow} t=${t} showWhen><${SmartActions} t=${t} /><//>`)}</ul>
       </section>`}
   `;
 }

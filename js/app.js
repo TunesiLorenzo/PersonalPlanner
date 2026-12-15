@@ -5,12 +5,14 @@ import { uiSubscribe, currentSheet, currentToast, showSheet, closeSheet, primeKe
 import { TodayView } from './views/today.js';
 import { InboxView } from './views/inbox.js';
 import { WeekView } from './views/week.js';
+import { HabitsView } from './views/habits.js';
 import { SettingsView } from './views/settings.js';
 
 const ROUTES = {
   today: { label: 'Today', icon: '◐', view: TodayView },
   inbox: { label: 'Inbox', icon: '▤', view: InboxView },
   week: { label: 'Week', icon: '▦', view: WeekView },
+  habits: { label: 'Habits', icon: '◎', view: HabitsView },
   more: { label: 'More', icon: '⋯', view: SettingsView },
 };
 

@@ -3,6 +3,7 @@
 // deletes are tombstones (`deleted: true`). Merging two documents keeps the
 // newer version of each record, so phone and PC converge.
 
+export const SCHEMA = 2;
 export const COLLECTIONS = ['templates', 'days', 'tasks', 'recurring', 'habits', 'habitLog', 'weeks'];
 const KEY = 'planner.v1.doc';
 const DIRTY_KEY = 'planner.v1.dirty';
@@ -13,12 +14,19 @@ export const uid = () => Date.now().toString(36) + Math.random().toString(36).sl
 export function defaultDoc() {
   const r = (o) => ({ ...o, updatedAt: 0 });
   return {
-    schema: 1,
+    schema: SCHEMA,
     settings: r({
       wakeTime: '07:30',
       dayStartsAt: '04:00',
       defaultDayType: 'home',
-      tags: ['paper', 'experiment', 'admin', 'personal'],
+      categories: [
+        { id: 'work', name: 'Work', color: '#7aa7d9', subs: [
+          { id: 'research', name: 'Research' }, { id: 'writing', name: 'Writing' },
+          { id: 'teaching', name: 'Teaching' }, { id: 'admin', name: 'Admin' }] },
+        { id: 'hobby', name: 'Hobby', color: '#d98fa6', subs: [{ id: 'cosplay', name: 'Cosplay' }] },
+        { id: 'chore', name: 'Chore', color: '#d3a964', subs: [{ id: 'home', name: 'Home' }, { id: 'errands', name: 'Errands' }] },
+        { id: 'personal', name: 'Personal', color: '#b59ad9', subs: [{ id: 'health', name: 'Health' }, { id: 'money', name: 'Money' }] },
+      ],
     }),
     templates: {
       uni: r({
@@ -31,6 +39,7 @@ export function defaultDoc() {
           { start: '12:30', end: '13:30', label: 'Lunch', note: '' },
           { start: '13:30', end: '17:00', label: 'Meetings, lab, admin', note: '' },
           { start: '17:00', end: '18:00', label: 'Commute home', note: 'Light tasks, plan tomorrow' },
+          { start: '19:00', end: '19:45', label: 'Exercise + stretch', note: '' },
           { start: '22:30', end: '23:00', label: 'Wind down', note: 'Phone out of the bedroom' },
         ],
       }),
@@ -38,32 +47,62 @@ export function defaultDoc() {
         id: 'home', name: 'Home day', startWork: '09:00', stopWork: '17:30',
         blocks: [
           { start: '07:30', end: '07:45', label: 'Wake, water, no phone', note: '' },
-          { start: '07:45', end: '08:15', label: 'Morning walk', note: 'Outside, even 2 minutes counts' },
-          { start: '08:15', end: '09:00', label: 'Breakfast, plan the day', note: '' },
+          { start: '07:45', end: '09:00', label: 'Daylight, breakfast, plan the day', note: '' },
           { start: '09:00', end: '12:30', label: 'Deep work', note: 'Must-do first' },
           { start: '12:30', end: '13:30', label: 'Lunch + walk', note: '' },
           { start: '13:30', end: '17:30', label: 'Work block 2', note: 'Admin, meetings, lighter tasks' },
           { start: '17:30', end: '17:45', label: 'Shutdown', note: 'Plan tomorrow, close the laptop' },
+          { start: '19:00', end: '19:45', label: 'Exercise + stretch', note: '' },
           { start: '22:30', end: '23:00', label: 'Wind down', note: 'Phone out of the bedroom' },
         ],
       }),
     },
+    // kind: 'build' (do it) | 'avoid' (cut back). slot: morning | daytime | evening.
+    // days: [] = every day, else ['Mon', ...]. dayTypes: [] = both, else ['uni'] / ['home'].
     habits: {
-      wake: r({ id: 'wake', name: 'Wake on time', minimum: 'Up within 30 min of target', order: 1 }),
-      move: r({ id: 'move', name: 'Morning movement', minimum: '2-minute walk outside', order: 2 }),
-      phone: r({ id: 'phone', name: 'Phone out of bedroom', minimum: 'Phone across the room', order: 3 }),
-      top3: r({ id: 'top3', name: 'Top 3 done', minimum: 'Must-do done', auto: 'top3', order: 4 }),
+      wake: r({ id: 'wake', builtin: 'wake', kind: 'build', name: 'Wake on time', slot: 'morning',
+        minimum: 'Up within 30 min of target', days: [], dayTypes: [], showOnToday: true, order: 1 }),
+      exercise: r({ id: 'exercise', kind: 'build', name: 'Exercise + stretch', slot: 'evening', time: '19:00',
+        minimum: '5 minutes of stretching', days: [], dayTypes: [], showOnToday: true, order: 2 }),
+      phone: r({ id: 'phone', kind: 'build', name: 'Phone out of bedroom', slot: 'evening', time: '22:30',
+        minimum: 'Phone across the room', days: [], dayTypes: [], showOnToday: true, order: 3 }),
+      top3: r({ id: 'top3', builtin: 'top3', kind: 'build', name: 'Top 3 done', slot: 'daytime',
+        minimum: 'Must-do done', days: [], dayTypes: [], showOnToday: false, order: 4 }),
+      snack: r({ id: 'snack', kind: 'avoid', name: 'Oversnacking', countable: false, showOnToday: true, order: 10 }),
+      drink: r({ id: 'drink', kind: 'avoid', name: 'Drinking', countable: true, unit: 'drinks', showOnToday: true, order: 11 }),
+      porn: r({ id: 'porn', kind: 'avoid', name: 'Porn', countable: false, showOnToday: false, order: 12 }),
     },
     days: {}, tasks: {}, recurring: {}, habitLog: {}, weeks: {},
   };
 }
 
+// Upgrade documents saved by older versions of the app.
+function migrate(saved) {
+  if ((saved.schema || 1) < 2) {
+    // v1 had flat tags and a hard-coded "morning movement" habit.
+    const tagMap = { paper: ['work', 'writing'], experiment: ['work', 'research'], admin: ['work', 'admin'], personal: ['personal', null] };
+    for (const t of Object.values(saved.tasks || {})) {
+      if (t.tag && !t.category) { const [c, s] = tagMap[t.tag] || [null, null]; t.category = c; t.sub = s; }
+      delete t.tag;
+    }
+    if (saved.settings) delete saved.settings.tags;
+    for (const id of ['move', 'wake', 'phone', 'top3']) if (saved.habits?.[id]?.updatedAt === 0) delete saved.habits[id];
+    saved.schema = 2;
+  }
+  return saved;
+}
+
 function load() {
+  const raw = localStorage.getItem(KEY);
+  if (!raw) return defaultDoc();
   try {
-    const raw = localStorage.getItem(KEY);
-    if (raw) return mergeDocs(defaultDoc(), JSON.parse(raw));
-  } catch (e) { console.error('Could not load local data', e); }
-  return defaultDoc();
+    return mergeDocs(defaultDoc(), migrate(JSON.parse(raw)));
+  } catch (e) {
+    // Never silently lose data: keep the unreadable copy before starting fresh.
+    console.error('Could not load local data', e);
+    localStorage.setItem(`${KEY}.unreadable-${Date.now()}`, raw);
+    return defaultDoc();
+  }
 }
 
 let doc = load();
@@ -98,10 +137,12 @@ export function put(col, id, patch) {
 }
 export const remove = (col, id) => put(col, id, { deleted: true });
 
-const newer = (a, b) => (!a ? b : !b ? a : (b.updatedAt || 0) > (a.updatedAt || 0) ? b : a);
+function newer(a, b) { return !a ? b : !b ? a : (b.updatedAt || 0) > (a.updatedAt || 0) ? b : a; }
 
 export function mergeDocs(a, b) {
-  const out = { schema: Math.max(a.schema || 1, b.schema || 1), settings: newer(a.settings, b.settings) };
+  // Settings saved by an older version may lack newer keys: fill them from the defaults.
+  const settings = { ...defaultDoc().settings, ...newer(a.settings, b.settings) };
+  const out = { schema: Math.max(a.schema || 1, b.schema || 1), settings };
   for (const c of COLLECTIONS) {
     out[c] = { ...(a[c] || {}) };
     for (const [id, rec] of Object.entries(b[c] || {})) out[c][id] = newer(out[c][id], rec);
@@ -126,7 +167,7 @@ export function dirtyRecords() {
 
 // Merge a document from the server; clear dirty flags for records the server now has.
 export function applyRemote(remote, pushed) {
-  doc = mergeDocs(doc, remote);
+  doc = mergeDocs(doc, migrate(remote));
   if (pushed) {
     for (const key of [...dirty]) {
       if (key === 'settings') {
@@ -147,7 +188,7 @@ export const hasDirty = () => dirty.size > 0;
 
 // Backup import: merge a full document in and mark everything dirty so it gets pushed.
 export function importDoc(other) {
-  doc = mergeDocs(doc, other);
+  doc = mergeDocs(doc, migrate(other));
   dirty.add('settings');
   for (const c of COLLECTIONS) for (const id of Object.keys(doc[c])) dirty.add(`${c}/${id}`);
   persist();

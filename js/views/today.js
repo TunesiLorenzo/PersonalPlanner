@@ -1,19 +1,24 @@
 import { html, useState, useRef, useEffect } from '../vendor/preact-htm.js';
 import { get, getDoc } from '../store.js';
 import {
-  dayInfo, setDay, addToTop3, removeFromTop3, habitStatus, setHabit, carriedOver, tasksWhen,
-  sortTasks, addTask, parseQuick, today,
+  dayInfo, setDay, addToTop3, removeFromTop3, habitStatus, habitEntry, setHabit, carriedOver, tasksWhen,
+  sortTasks, addTask, parseQuick, today, openTasks, deadlineState, routineFor, avoidHabits, SLOTS,
 } from '../model.js';
 import { prettyDate, toMin, logicalNowMin, duration } from '../dates.js';
-import { Segmented, TaskRow, MoveActions, Sheet, showSheet, closeSheet, primeKeyboard } from '../ui.js';
+import { Segmented, TaskRow, MoveActions, SmartActions, Sheet, showSheet, closeSheet, primeKeyboard } from '../ui.js';
 
 export function TodayView() {
   const date = today();
   const info = dayInfo(date);
-  const settings = getDoc().settings;
   const top3Tasks = info.top3.map((id) => get('tasks', id));
-  const others = sortTasks(tasksWhen(date).filter((t) => !info.top3.includes(t.id)));
-  const carried = sortTasks(carriedOver(date));
+  const shown = new Set(info.top3);
+  const others = sortTasks(tasksWhen(date).filter((t) => !shown.has(t.id)));
+  others.forEach((t) => shown.add(t.id));
+  const deadlines = sortTasks(openTasks().filter((t) => !shown.has(t.id) && deadlineState(t, date)));
+  deadlines.forEach((t) => shown.add(t.id));
+  const carried = sortTasks(carriedOver(date).filter((t) => !shown.has(t.id)));
+  const [morning, daytime, evening] = SLOTS.map(([slot]) => routineFor(date, slot, info.type));
+  const avoid = avoidHabits().filter((h) => h.showOnToday !== false);
 
   return html`
     <header class="page-head">
@@ -26,12 +31,7 @@ export function TodayView() {
     <${Segmented} value=${info.type} onChange=${(v) => setDay(date, { type: v })}
       options=${[{ v: 'uni', label: 'University day' }, { v: 'home', label: 'Home day' }]} />
 
-    <section class="card">
-      <${HabitCheck} date=${date} id="wake" title=${`Woke up by ${settings.wakeTime}?`}
-        labels=${['On time', 'Bad-day min', 'Missed']} />
-      <${HabitCheck} date=${date} id="move" title="Morning walk / movement"
-        labels=${['Done', 'Bad-day min', 'Skipped']} />
-    </section>
+    <${RoutineCard} title="Morning" items=${morning} date=${date} />
 
     <${WorkWindow} info=${info} date=${date} />
 
@@ -52,9 +52,17 @@ export function TodayView() {
         </button>`}
     </section>
 
+    ${deadlines.length > 0 && html`
+      <section class="card">
+        <div class="card-head"><h2>Deadlines</h2><span class="muted small">overdue, today, hard ones soon</span></div>
+        <ul class="tasks">
+          ${deadlines.map((t) => html`<${TaskRow} t=${t} showWhen><${SmartActions} t=${t} /><//>`)}
+        </ul>
+      </section>`}
+
     ${carried.length > 0 && html`
       <section class="card">
-        <div class="card-head"><h2>Carried over</h2><span class="muted small">from earlier days</span></div>
+        <div class="card-head"><h2>Carried over</h2><span class="muted small">planned for earlier days</span></div>
         <ul class="tasks">
           ${carried.map((t) => html`<${TaskRow} t=${t} showWhen><${MoveActions} t=${t} /><//>`)}
         </ul>
@@ -71,22 +79,61 @@ export function TodayView() {
         </ul>
       </section>`}
 
+    <${RoutineCard} title="During the day" items=${daytime} date=${date} />
+    <${RoutineCard} title="Evening" items=${evening} date=${date} />
+
+    ${avoid.length > 0 && html`
+      <section class="card">
+        <div class="card-head"><h2>End-of-day check-in</h2><span class="muted small">honest, not judged</span></div>
+        ${avoid.map((h) => html`<${AvoidCheck} habit=${h} date=${date} />`)}
+      </section>`}
+
     <${Schedule} info=${info} />
+
+    <p class="muted small center"><a href="#/habits">Edit routine & habits</a></p>
   `;
 }
 
-function HabitCheck({ date, id, title, labels }) {
-  const habit = get('habits', id);
-  if (!habit) return null;
+function RoutineCard({ title, items, date }) {
+  if (!items.length) return null;
+  return html`
+    <section class="card">
+      <div class="card-head"><h2>${title}</h2></div>
+      ${items.map((h) => html`<${HabitCheck} habit=${h} date=${date} />`)}
+    </section>`;
+}
+
+export function HabitCheck({ habit, date }) {
   const status = habitStatus(date, habit);
+  const wake = habit.builtin === 'wake';
+  const title = wake ? `Woke up by ${getDoc().settings.wakeTime}?` : habit.name;
+  const labels = wake ? ['On time', 'Bad-day min', 'Missed'] : ['Done', 'Bad-day min', 'Missed'];
   return html`
     <div class="check-row">
       <div>
-        <div class="check-title">${title}</div>
+        <div class="check-title">${title}${habit.time && !wake && html` <span class="muted small">· ${habit.time}</span>`}</div>
         ${habit.minimum && html`<div class="muted small">Bad-day minimum: ${habit.minimum}</div>`}
       </div>
-      <${Segmented} small clearable value=${status} onChange=${(v) => setHabit(date, id, v)}
+      <${Segmented} small clearable value=${status} onChange=${(v) => setHabit(date, habit.id, v)}
         options=${[{ v: 'full', label: labels[0], cls: 'ok' }, { v: 'min', label: labels[1], cls: 'meh' }, { v: 'miss', label: labels[2], cls: 'bad' }]} />
+    </div>`;
+}
+
+export function AvoidCheck({ habit, date, noTitle = false }) {
+  const entry = habitEntry(date, habit.id);
+  const status = entry?.status || null;
+  const count = entry?.count || 0;
+  return html`
+    <div class="check-row">
+      ${!noTitle && html`<div class="check-title">${habit.name}</div>`}
+      <${Segmented} small clearable value=${status} onChange=${(v) => setHabit(date, habit.id, v, { count: v === 'slip' ? Math.max(count, 1) : 0 })}
+        options=${[{ v: 'clean', label: 'Clean', cls: 'ok' }, { v: 'slip', label: 'Slipped', cls: 'meh' }]} />
+      ${habit.countable && status === 'slip' && html`
+        <div class="stepper">
+          <button class="icon-btn" aria-label="Less" onClick=${() => setHabit(date, habit.id, 'slip', { count: Math.max(1, count - 1) })}>−</button>
+          <span>${count} ${habit.unit || ''}</span>
+          <button class="icon-btn" aria-label="More" onClick=${() => setHabit(date, habit.id, 'slip', { count: count + 1 })}>+</button>
+        </div>`}
     </div>`;
 }
 
@@ -149,9 +196,9 @@ function PickTop3({ date }) {
   const pick = (id) => { addToTop3(date, id); closeSheet(); };
   const create = (e) => {
     e.preventDefault();
-    const { title, tag } = parseQuick(ref.current?.value ?? text);
+    const { title, category, sub } = parseQuick(ref.current?.value ?? text);
     if (!title) return;
-    pick(addTask({ title, tag, when: date }));
+    pick(addTask({ title, category, sub, when: date }));
   };
   return html`
     <${Sheet} title=${info.top3.length === 0 ? 'Pick your must-do' : 'Pick a top-3 task'}>
@@ -164,8 +211,7 @@ function PickTop3({ date }) {
         <div class="pick-group">
           <div class="eyebrow">${label}</div>
           <ul class="pick-list">
-            ${ts.map((t) => html`<li><button class="pick-btn" onClick=${() => pick(t.id)}>
-              ${t.title}${t.tag && html` <span class="tag">#${t.tag}</span>`}</button></li>`)}
+            ${ts.map((t) => html`<li><button class="pick-btn" onClick=${() => pick(t.id)}>${t.title}</button></li>`)}
           </ul>
         </div>`)}
     <//>`;

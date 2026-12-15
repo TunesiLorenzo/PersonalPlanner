@@ -1,8 +1,9 @@
-import { html } from '../vendor/preact-htm.js';
-import { getDoc, put, importDoc } from '../store.js';
+import { html, useState } from '../vendor/preact-htm.js';
+import { getDoc, put, importDoc, uid } from '../store.js';
+import { categories, saveCategories, countTasksInCategory, PALETTE } from '../model.js';
 import { Segmented, showToast } from '../ui.js';
 
-export const APP_VERSION = '0.1.0';
+export const APP_VERSION = '0.2.0';
 
 export function SettingsView() {
   const s = getDoc().settings;
@@ -35,10 +36,13 @@ export function SettingsView() {
       <label>Default day type</label>
       <${Segmented} small value=${s.defaultDayType} onChange=${(v) => v && set({ defaultDayType: v })}
         options=${[{ v: 'uni', label: 'University' }, { v: 'home', label: 'Home' }]} />
-      <label>Tags (comma separated)
-        <input value=${(s.tags || []).join(', ')}
-          onChange=${(e) => set({ tags: e.currentTarget.value.split(',').map((t) => t.trim().replace(/^#/, '').toLowerCase()).filter(Boolean) })} />
-      </label>
+    </section>
+
+    <${CategoryEditor} />
+
+    <section class="card form">
+      <div class="card-head"><h2>Routine & habits</h2></div>
+      <a class="btn" href="#/habits">Edit routine & habits →</a>
     </section>
 
     <section class="card form">
@@ -51,4 +55,85 @@ export function SettingsView() {
 
     <p class="muted small center">Planner v${APP_VERSION}</p>
   `;
+}
+
+function CategoryEditor() {
+  const cats = categories();
+  const [colorFor, setColorFor] = useState(null);
+  const update = (id, fn) => saveCategories(cats.map((c) => (c.id === id ? fn(c) : c)));
+
+  const addCat = (e) => {
+    e.preventDefault();
+    const input = e.currentTarget.elements.name;
+    const name = input.value.trim();
+    if (!name) return;
+    const used = new Set(cats.map((c) => c.color));
+    const color = PALETTE.find((p) => !used.has(p)) || PALETTE[cats.length % PALETTE.length];
+    saveCategories([...cats, { id: uid(), name, color, subs: [] }]);
+    input.value = '';
+  };
+  const delCat = (c) => {
+    const n = countTasksInCategory(c.id);
+    if (!confirm(`Delete category "${c.name}"?${n ? ` ${n} open task(s) will become uncategorised.` : ''}`)) return;
+    saveCategories(cats.filter((x) => x.id !== c.id));
+  };
+  const moveCat = (i, dir) => {
+    const j = i + dir;
+    if (j < 0 || j >= cats.length) return;
+    const next = [...cats];
+    [next[i], next[j]] = [next[j], next[i]];
+    saveCategories(next);
+  };
+  const addSub = (c) => (e) => {
+    e.preventDefault();
+    const input = e.currentTarget.elements.name;
+    const name = input.value.trim();
+    if (!name) return;
+    update(c.id, (x) => ({ ...x, subs: [...x.subs, { id: uid(), name }] }));
+    input.value = '';
+  };
+  const renameSub = (c, s) => {
+    const name = prompt('Rename subcategory', s.name);
+    if (name && name.trim()) update(c.id, (x) => ({ ...x, subs: x.subs.map((y) => (y.id === s.id ? { ...y, name: name.trim() } : y)) }));
+  };
+  const delSub = (c, s) => {
+    const n = countTasksInCategory(c.id, s.id);
+    if (n && !confirm(`Delete "${c.name} · ${s.name}"? ${n} open task(s) keep "${c.name}" only.`)) return;
+    update(c.id, (x) => ({ ...x, subs: x.subs.filter((y) => y.id !== s.id) }));
+  };
+
+  return html`
+    <section class="card">
+      <div class="card-head"><h2>Categories</h2><span class="muted small">tap a name to rename</span></div>
+      ${cats.map((c, i) => html`
+        <div class="cat-edit">
+          <div class="cat-edit-head">
+            <button class="swatch" style=${{ background: c.color }} aria-label="Change colour" title="Change colour"
+              onClick=${() => setColorFor(colorFor === c.id ? null : c.id)}></button>
+            <input class="cat-name" value=${c.name} aria-label="Category name"
+              onChange=${(e) => e.currentTarget.value.trim() && update(c.id, (x) => ({ ...x, name: e.currentTarget.value.trim() }))} />
+            <button class="icon-btn" aria-label="Move up" disabled=${i === 0} onClick=${() => moveCat(i, -1)}>↑</button>
+            <button class="icon-btn" aria-label="Delete category" onClick=${() => delCat(c)}>✕</button>
+          </div>
+          ${colorFor === c.id && html`
+            <div class="palette">
+              ${PALETTE.map((p) => html`<button class="swatch ${p === c.color ? 'on' : ''}" style=${{ background: p }} aria-label=${p}
+                onClick=${() => { update(c.id, (x) => ({ ...x, color: p })); setColorFor(null); }}></button>`)}
+            </div>`}
+          <div class="chips">
+            ${c.subs.map((s) => html`
+              <span class="chip-btn sub-edit" style=${{ '--c': c.color }}>
+                <button class="bare" onClick=${() => renameSub(c, s)}>${s.name}</button>
+                <button class="bare x" aria-label=${'Delete ' + s.name} onClick=${() => delSub(c, s)}>×</button>
+              </span>`)}
+            <form class="chip-form" onSubmit=${addSub(c)}>
+              <input name="name" class="chip-input" placeholder="+ subcategory" enterkeyhint="done" autocomplete="off" />
+            </form>
+          </div>
+        </div>`)}
+      <form class="add-row" onSubmit=${addCat}>
+        <input name="name" placeholder="New category, e.g. Sport" autocomplete="off" />
+        <button class="btn" type="submit">Add</button>
+      </form>
+    </section>`;
 }

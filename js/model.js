@@ -1,25 +1,80 @@
 // Domain helpers on top of the store.
 import { getDoc, get, list, put, uid } from './store.js';
-import { logicalToday, isoWeekId, dayAbbr, isDate, addDays } from './dates.js';
+import { logicalToday, isoWeekId, dayAbbr, isDate, addDays, weekday, weekDates } from './dates.js';
 
 export const today = () => logicalToday(getDoc().settings.dayStartsAt);
+export const tomorrow = () => addDays(today(), 1);
+
+// Saturday of this weekend (today if it is already the weekend).
+export function thisWeekend(from = today()) {
+  const wd = weekday(from);
+  return wd === 6 || wd === 0 ? from : addDays(from, 6 - wd);
+}
+// Next Saturday strictly after `from`.
+export const nextWeekend = (from = today()) => addDays(from, ((6 - weekday(from) + 6) % 7) + 1);
+// Next Monday strictly after `from`.
+export const nextMonday = (from = today()) => addDays(from, ((8 - weekday(from)) % 7) || 7);
+
+// ---------- Categories ----------
+
+export const PALETTE = ['#7aa7d9', '#82b8a5', '#d3a964', '#d98fa6', '#b59ad9', '#d07a70', '#8fc3d9', '#a9b97a', '#c9a27e'];
+export const categories = () => getDoc().settings.categories || [];
+export const findCat = (id) => categories().find((c) => c.id === id) || null;
+export const findSub = (cat, subId) => cat?.subs?.find((s) => s.id === subId) || null;
+
+// { cat, sub, color, label } for a task (cat/sub null if unset or deleted).
+export function catOf(t) {
+  const cat = findCat(t.category);
+  const sub = findSub(cat, t.sub);
+  return { cat, sub, color: cat?.color || null, label: cat ? (sub ? `${cat.name} · ${sub.name}` : cat.name) : '' };
+}
+
+const norm = (s) => s.toLowerCase().replace(/[\s_-]+/g, '');
+
+// "#writing", "#work", "#work/writing" -> { category, sub } or null.
+export function resolveCategoryWord(word) {
+  const w = word.toLowerCase();
+  const cats = categories();
+  if (w.includes('/')) {
+    const [c, s] = w.split('/');
+    const cat = cats.find((x) => norm(x.name) === norm(c) || x.id === c);
+    if (!cat) return null;
+    const sub = cat.subs.find((x) => norm(x.name) === norm(s) || x.id === s);
+    return { category: cat.id, sub: sub?.id || null };
+  }
+  for (const cat of cats) {
+    const sub = cat.subs.find((x) => norm(x.name) === norm(w));
+    if (sub) return { category: cat.id, sub: sub.id };
+  }
+  const cat = cats.find((x) => norm(x.name) === norm(w));
+  return cat ? { category: cat.id, sub: null } : null;
+}
+
+export const saveCategories = (cats) => put('settings', null, { categories: cats });
+export const countTasksInCategory = (catId, subId = null) =>
+  list('tasks').filter((t) => !t.done && t.category === catId && (!subId || t.sub === subId)).length;
 
 // ---------- Tasks ----------
 
 export function addTask(fields) {
   const id = uid();
-  put('tasks', id, { title: '', when: 'inbox', done: false, createdAt: Date.now(), ...fields });
+  put('tasks', id, { title: '', when: 'inbox', done: false, createdAt: Date.now(), dueKind: 'flex', postponed: 0, ...fields });
   return id;
 }
 
-// "Email Anna about draft #admin" -> { title: "Email Anna about draft", tag: "admin" }
+// "Draft intro #writing" -> { title: "Draft intro", category: "work", sub: "writing" }
+// Unknown #words are left in the title.
 export function parseQuick(text) {
-  let tag = null;
+  let found = null;
   const title = text
-    .replace(/(^|\s)#([\p{L}\p{N}_-]+)/gu, (m, sp, t) => { if (!tag) tag = t.toLowerCase(); return sp; })
+    .replace(/(^|\s)#([\p{L}\p{N}_/-]+)/gu, (m, sp, word) => {
+      const r = !found && resolveCategoryWord(word);
+      if (r) { found = r; return sp; }
+      return m;
+    })
     .replace(/\s+/g, ' ')
     .trim();
-  return { title, tag };
+  return { title, category: found?.category || null, sub: found?.sub || null };
 }
 
 export const openTasks = () => list('tasks').filter((t) => !t.done);
@@ -32,6 +87,23 @@ export function toggleDone(t) {
 }
 export const moveTask = (id, when) => put('tasks', id, { when });
 
+// Deadline state: null | 'hard-over' | 'hard-today' | 'hard-soon' | 'flex-over' | 'flex-today'
+export function deadlineState(t, ref = today()) {
+  if (!t.due || t.done) return null;
+  const hard = t.dueKind === 'hard';
+  if (t.due < ref) return hard ? 'hard-over' : 'flex-over';
+  if (t.due === ref) return hard ? 'hard-today' : 'flex-today';
+  if (hard && t.due <= addDays(ref, 3)) return 'hard-soon';
+  return null;
+}
+
+// Push a flexible deadline (and the planned day, if any) to a later date.
+export function postpone(t, to) {
+  const patch = { due: to, postponed: (t.postponed || 0) + 1 };
+  if (isDate(t.when) && t.when < to) patch.when = to;
+  put('tasks', t.id, patch);
+}
+
 const byCreated = (a, b) => (a.createdAt || 0) - (b.createdAt || 0);
 export const sortTasks = (ts) => [...ts].sort((a, b) => {
   if (a.due && b.due) return a.due < b.due ? -1 : a.due > b.due ? 1 : byCreated(a, b);
@@ -39,6 +111,19 @@ export const sortTasks = (ts) => [...ts].sort((a, b) => {
   if (b.due) return 1;
   return byCreated(a, b);
 });
+
+// Group open tasks by deadline for the "All open" view.
+export function groupByDeadline(ts, ref = today()) {
+  const weekEnd = weekDates(ref)[6];
+  const groups = { overdue: [], week: [], later: [], none: [] };
+  for (const t of sortTasks(ts)) {
+    if (!t.due) groups.none.push(t);
+    else if (t.due < ref) groups.overdue.push(t);
+    else if (t.due <= weekEnd) groups.week.push(t);
+    else groups.later.push(t);
+  }
+  return groups;
+}
 
 // ---------- Days ----------
 
@@ -75,13 +160,31 @@ export function removeFromTop3(date, taskId) {
   setDay(date, { top3, mustDo: info.mustDo === taskId ? top3[0] || null : info.mustDo });
 }
 
-// ---------- Habits ----------
+// ---------- Habits & routine ----------
 
-export const habits = () => list('habits').sort((a, b) => (a.order || 0) - (b.order || 0));
+export const SLOTS = [['morning', 'Morning'], ['daytime', 'During the day'], ['evening', 'Evening']];
+export const habits = () => list('habits').filter((h) => !h.archived).sort((a, b) => (a.order || 0) - (b.order || 0));
+export const allHabits = () => list('habits').sort((a, b) => (a.order || 0) - (b.order || 0));
 
-// 'full' | 'min' | 'miss' | null (not recorded yet)
+export function scheduledOn(h, date, dayType) {
+  if (h.kind === 'avoid') return true;
+  return (!h.days?.length || h.days.includes(dayAbbr(date))) && (!h.dayTypes?.length || h.dayTypes.includes(dayType));
+}
+
+const byTime = (a, b) => (a.time || '99') < (b.time || '99') ? -1 : (a.time || '99') > (b.time || '99') ? 1 : (a.order || 0) - (b.order || 0);
+
+// Routine items (build habits) shown on Today for a slot.
+export function routineFor(date, slot, dayType) {
+  return habits()
+    .filter((h) => h.kind !== 'avoid' && h.builtin !== 'top3' && h.showOnToday !== false
+      && (h.slot || 'morning') === slot && scheduledOn(h, date, dayType))
+    .sort(byTime);
+}
+export const avoidHabits = () => habits().filter((h) => h.kind === 'avoid');
+
+// build: 'full' | 'min' | 'miss' | null;  avoid: 'clean' | 'slip' | null
 export function habitStatus(date, habit) {
-  if (habit.auto === 'top3') {
+  if (habit.builtin === 'top3') {
     const info = dayInfo(date);
     if (!info.top3.length) return date < today() ? 'miss' : null;
     const tasks = info.top3.map((id) => get('tasks', id));
@@ -91,8 +194,28 @@ export function habitStatus(date, habit) {
   }
   return get('habitLog', `${date}|${habit.id}`)?.status || null;
 }
+export const habitEntry = (date, habitId) => get('habitLog', `${date}|${habitId}`);
 
-export const setHabit = (date, habitId, status) =>
-  put('habitLog', `${date}|${habitId}`, { date, habit: habitId, status });
+export const setHabit = (date, habitId, status, extra = {}) =>
+  put('habitLog', `${date}|${habitId}`, { date, habit: habitId, status, ...extra });
 
-export const tomorrow = () => addDays(today(), 1);
+export function addHabit(kind) {
+  const id = uid();
+  const order = Math.max(0, ...allHabits().map((h) => h.order || 0)) + 1;
+  put('habits', id, kind === 'avoid'
+    ? { kind, name: '', countable: false, unit: '', showOnToday: true, order }
+    : { kind, name: '', slot: 'evening', time: '', minimum: '', days: [], dayTypes: [], showOnToday: true, order });
+  return id;
+}
+
+// Swap a habit with its neighbour of the same kind (dir = -1 up, +1 down).
+export function moveHabit(id, dir) {
+  const h = get('habits', id);
+  const same = allHabits().filter((x) => (x.kind === 'avoid') === (h.kind === 'avoid'));
+  const i = same.findIndex((x) => x.id === id);
+  const other = same[i + dir];
+  if (!other) return;
+  const a = h.order || 0, b = other.order || 0;
+  put('habits', id, { order: a === b ? b + dir : b });
+  put('habits', other.id, { order: a });
+}

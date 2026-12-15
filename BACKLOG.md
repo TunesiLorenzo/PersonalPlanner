@@ -15,4 +15,6 @@ Parked on purpose. Add ideas here instead of building them.
 - Light theme toggle
 - Undo for delete / move (toast with "Undo")
 - Archive view for done tasks; purge old tombstones from the synced file
+- Drag to reorder categories, habits (currently ↑/↓ buttons)
+- Habit history calendar per habit (part of streaks in step 5, but a full calendar is backlog)
 - Share-target: "Share → Planner" from other apps on Android to capture into the inbox
