@@ -3,7 +3,7 @@ import { getDoc, put, importDoc, uid } from '../store.js';
 import { categories, saveCategories, countTasksInCategory, PALETTE, typeOptions } from '../model.js';
 import { Segmented, showToast } from '../ui.js';
 import { REVIEW_DAYS } from '../review.js';
-import { getConfig, setConfig, testConnection, syncNow, syncStatus, describeStatus } from '../sync.js';
+import { getConfig, setConfig, testConnection, syncNow, syncStatus, describeStatus, connectEncrypted, isUnlocked } from '../sync.js';
 
 export const APP_VERSION = '0.6.0';
 
@@ -63,8 +63,46 @@ export function SettingsView() {
       </div>
     </section>
 
+    ${['localhost', '127.0.0.1'].includes(location.hostname) && html`<${LocalServer} />`}
+
     <p class="muted small center">Planner v${APP_VERSION}</p>
   `;
+}
+
+function LocalServer() {
+  const [message, setMessage] = useState('');
+  const [restarting, setRestarting] = useState(false);
+  const restart = async () => {
+    setRestarting(true);
+    try {
+      const response = await fetch('/restart', { method: 'POST', headers: { 'X-Planner-Shutdown': '1' } });
+      if (!response.ok) throw new Error();
+      setMessage('Restarting local server…');
+      for (let i = 0; i < 20; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        try {
+          const status = await fetch('/server-status', { method: 'POST', headers: { 'X-Planner-Shutdown': '1' } });
+          if (status.ok) { setMessage('Local server restarted.'); return; }
+        } catch { /* Wait for the new process. */ }
+      }
+      setMessage('Server did not come back. Run the launcher to start it again.');
+    } catch { setMessage('Could not restart the local server.'); }
+    finally { setRestarting(false); }
+  };
+  const stop = async () => {
+    try {
+      const response = await fetch('/shutdown', { method: 'POST', headers: { 'X-Planner-Shutdown': '1' } });
+      if (!response.ok) throw new Error();
+      setMessage('Server stopped. Run the launcher to start it again.');
+    } catch { setMessage('Could not stop the local server.'); }
+  };
+  return html`<section class="card form">
+    <div class="card-head"><h2>Local server</h2></div>
+    <p class="muted small">Controls the server on this computer only.</p>
+    <button class="btn" onClick=${restart} disabled=${restarting}>Restart server</button>
+    <button class="btn" onClick=${stop} disabled=${restarting}>Turn off server</button>
+    ${message && html`<p class="muted small" role="status">${message}</p>`}
+  </section>`;
 }
 
 function CategoryEditor() {
@@ -161,11 +199,21 @@ function SyncSettings() {
     if (!/^https?:\/\//.test(next.url) || !next.key) { setErr('Paste both the web app URL and the sync key.'); return; }
     setBusy(true); setErr(null);
     try {
-      await testConnection(next);
-      setConfig(next);
-      await syncNow();
+      if (els.passphrase.value) await connectEncrypted(next, els.passphrase.value);
+      else { await testConnection(next); setConfig(next); await syncNow(); }
       showToast('Connected — syncing');
     } catch (ex) { setErr(ex.message); }
+    setBusy(false);
+  };
+  const enableEncryption = async (e) => {
+    e.preventDefault();
+    const passphrase = e.currentTarget.elements.passphrase.value;
+    if (!cfg.encrypted && passphrase.length < 12) { setErr('Choose a passphrase of at least 12 characters.'); return; }
+    if (!cfg.encrypted && passphrase !== e.currentTarget.elements.confirmPassphrase.value) { setErr('Passphrases do not match.'); return; }
+    if (!cfg.encrypted && !confirm('Encrypt the synced planner? Server reminders will stop. Old Drive backups may still contain readable data. Keep your passphrase safe; it cannot be recovered.')) return;
+    setBusy(true); setErr(null);
+    try { await connectEncrypted(cfg, passphrase, !cfg.encrypted); showToast('Encrypted sync connected'); }
+    catch (ex) { setErr(ex.message); }
     setBusy(false);
   };
   const disconnect = () => {
@@ -177,16 +225,25 @@ function SyncSettings() {
     <section class="card form">
       <div class="card-head"><h2>Sync</h2><span class="sync-state ${st.state}">${describeStatus(st)}</span></div>
       ${cfg ? html`
-        <p class="muted small">Connected to Google Drive. Changes sync automatically in the background.</p>
+        <p class="muted small">${cfg.encrypted ? 'Encrypted sync. The passphrase stays in this browser session; enter it again in a new session.' : 'Connected to Google Drive. Changes sync automatically in the background.'}</p>
         <div class="form-actions start">
           <button class="btn" onClick=${() => syncNow()} disabled=${st.state === 'syncing'}>Sync now</button>
           <button class="btn danger-text" onClick=${disconnect}>Disconnect this device</button>
-        </div>`
+        </div>
+        ${(!cfg.encrypted || !isUnlocked()) && html`
+          <form class="form" onSubmit=${enableEncryption}>
+            <label>${cfg.encrypted ? 'Encryption passphrase' : 'New encryption passphrase'}<input name="passphrase" type="password" autocomplete="off" required /></label>
+            ${!cfg.encrypted && html`<label>Repeat passphrase<input name="confirmPassphrase" type="password" autocomplete="off" required /></label>
+              <p class="muted small">Use at least 12 characters. Server reminders will stop; existing Drive backups may remain readable. A lost passphrase cannot be recovered.</p>`}
+            ${err && html`<p class="error-text small">${err}</p>`}
+            <button class="btn primary" type="submit" disabled=${busy}>${busy ? 'Working…' : cfg.encrypted ? 'Unlock sync' : 'Enable encryption'}</button>
+          </form>`}`
       : html`
         <p class="muted small">Paste the web app URL and sync key from your Google Apps Script (see README → Deploy). Do this once on each device.</p>
         <form class="form" onSubmit=${connect}>
           <label>Web app URL<input name="url" type="url" placeholder="https://script.google.com/macros/s/…/exec" autocomplete="off" /></label>
           <label>Sync key<input name="key" type="password" autocomplete="off" /></label>
+          <label>Encryption passphrase <span class="muted">(if already enabled)</span><input name="passphrase" type="password" autocomplete="off" /></label>
           ${err && html`<p class="error-text small">${err}</p>`}
           <div class="form-actions start"><button class="btn primary" type="submit" disabled=${busy}>${busy ? 'Connecting…' : 'Connect'}</button></div>
         </form>`}

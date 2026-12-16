@@ -85,7 +85,7 @@ export const tasksWhen = (when) => openTasks().filter((t) => t.when === when);
 export const carriedOver = (date) => openTasks().filter((t) => isDate(t.when) && t.when < date);
 
 export function toggleDone(t) {
-  put('tasks', t.id, { done: !t.done, doneAt: t.done ? null : Date.now() });
+  put('tasks', t.id, { done: !t.done, doneAt: t.done ? null : Date.now(), backfilled: false });
 }
 export const moveTask = (id, when) => put('tasks', id, { when });
 

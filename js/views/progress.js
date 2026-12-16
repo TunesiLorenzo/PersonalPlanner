@@ -1,6 +1,7 @@
 import { html, useState } from '../vendor/preact-htm.js';
-import { today, habits, categories, catOf, dayInfo, toggleDone } from '../model.js';
-import { addDays, shortDate } from '../dates.js';
+import { today, habits, categories, catOf, dayInfo, toggleDone, tasksWhen } from '../model.js';
+import { getDoc, put } from '../store.js';
+import { addDays, shortDate, parse, toMin } from '../dates.js';
 import {
   lastNDates, doneByDate, dayStatus, streaks, rate, daysSinceSlip, countOn, top3Outcome, doneByCategory, isGood, fracOn, cellExtra,
 } from '../stats.js';
@@ -153,7 +154,7 @@ let logState = { days: 14, cat: null, q: '' };
 function LogView() {
   const [st, setSt] = useState(logState);
   const set = (p) => { logState = { ...st, ...p }; setSt(logState); };
-  const [open, setOpen] = useState(() => new Set([today()]));
+  const [open, setOpen] = useState(() => new Set([location.hash.includes('day=yesterday') ? addDays(today(), -1) : today()]));
   const t = today();
   const done = doneByDate();
   const q = st.q.trim().toLowerCase();
@@ -187,6 +188,7 @@ function LogView() {
         const good = entries.filter((x) => isGood(x.h, x.s)).length;
         const top3 = top3Outcome(d, t);
         const chores = searching ? [] : doneOnDate(d);
+        const pending = !searching && d < t ? tasksWhen(d) : [];
         return html`
           <li class="log-day ${isOpen ? 'open' : ''} ${d === t ? 'is-today' : ''}" key=${d}>
             <button class="log-head" onClick=${() => toggle(d)} aria-expanded=${isOpen}>
@@ -202,10 +204,22 @@ function LogView() {
             </button>
             ${isOpen && html`
               <div class="log-body">
+                ${pending.length > 0 && html`
+                  <div class="eyebrow">Planned tasks</div>
+                  <ul class="log-tasks">${pending.map((x) => html`
+                    <li style=${{ '--c': catOf(x).color || 'transparent' }}>
+                      <span class="log-title">${x.title}<${CatChip} t=${x} /></span>
+                      <button class="chip-btn" onClick=${() => {
+                        const at = parse(d);
+                        at.setMinutes(toMin(getDoc().settings.dayStartsAt || '04:00') + 60);
+                        put('tasks', x.id, { done: true, doneAt: at.getTime(), backfilled: true });
+                        showToast('Marked done on this day');
+                      }}>Mark done</button>
+                    </li>`)}</ul>`}
                 ${tasks.length > 0 ? html`
                   <ul class="log-tasks">${tasks.map((x) => html`
                     <li style=${{ '--c': catOf(x).color || 'transparent' }}>
-                      <span class="log-time">${new Date(x.doneAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}</span>
+                      <span class="log-time">${x.backfilled ? 'Added later' : new Date(x.doneAt).toLocaleTimeString(undefined, { hour: '2-digit', minute: '2-digit' })}</span>
                       <span class="log-title">${x.title}<${CatChip} t=${x} /></span>
                       <button class="chip-btn" onClick=${() => { toggleDone(x); showToast('Marked not done'); }}>Undo</button>
                     </li>`)}</ul>`

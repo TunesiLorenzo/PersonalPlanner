@@ -22,6 +22,8 @@ The backlog of parked features is in [BACKLOG.md](BACKLOG.md).
 
 You only need Python. There is no build step and nothing to install.
 
+On Windows, double-click `start-planner.bat` to start the server and open the planner. Use **More → Restart server** to restart it, or **More → Turn off server** to stop it. These controls are available on the local site only; GitHub Pages does not use this server.
+
 ```bash
 python tools/dev_server.py        # http://localhost:8000
 ```
@@ -216,7 +218,22 @@ Every later `git push` redeploys the app automatically. Already-installed apps p
 
 The Today header shows the sync state: *Synced just now*, *Offline — changes saved on this device*, or *Sync problem: …*. Tap it to open the settings.
 
+### Encrypt the synced planner
+
+1. Update and redeploy the full `apps-script/Code.gs` using **Manage deployments → Edit → New version → Deploy**. Publish the updated app to GitHub Pages and open the new version on each device. Do not remove your existing Drive data or backups.
+2. On a connected device, open **More → Sync**, enter and repeat a strong passphrase of at least 12 characters, then select **Enable encryption**. The app merges the current server and device data before uploading an encrypted snapshot. A revision check prevents concurrent updates from being overwritten.
+3. On every other device, open the updated app and enter the same passphrase in **More → Sync**. A new connection also needs the existing web app URL and sync key. An already-connected device may show **Enable encryption** until it has reconnected; use the same passphrase there.
+4. The passphrase is kept in session storage for the current browser session. When a new session starts, unlock sync again under **More → Sync**. Changes made while locked stay on the device until it syncs.
+
+The synced snapshot uses AES-256-GCM and a key derived from the passphrase with PBKDF2-SHA-256 (600,000 iterations), with a new random salt and IV for each write. The passphrase is never sent to the server. Keep it safe: there is no recovery if it is lost. The sync key is still required and should remain private.
+
+The local browser data and exported JSON backups are not encrypted by this feature. Existing Drive backups created before migration may still contain plaintext; review them in the Planner folder and remove them only after verifying your encrypted data and retaining any backup you need. Google Apps Script reminders cannot read encrypted data and therefore stop working after migration. The public website's code must remain trustworthy: someone who can change it could read your passphrase when entered.
+
+Encrypted sync requires the updated app and backend. Older clients are rejected by the updated server after migration. While a device is locked, background sync is paused; encrypted changes are sent when it is unlocked and online.
+
 ### 4. Phone reminders (ntfy)
+
+These server-generated reminders are unavailable with encrypted sync because the script cannot read the encrypted planner.
 
 The script checks every 5 minutes what is due and sends it to the free [ntfy](https://ntfy.sh) app on your phone. It works even when the planner is closed.
 

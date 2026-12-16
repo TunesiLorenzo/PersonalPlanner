@@ -1,7 +1,7 @@
 // Service worker: makes the app open instantly and work offline.
 // Strategy: serve from cache, refresh the cache in the background
 // (a new deploy shows up on the next open after it has been fetched).
-const CACHE = 'planner-shell-v8';
+const CACHE = 'planner-shell-v11';
 const SHELL = [
   './',
   'index.html',
@@ -16,6 +16,7 @@ const SHELL = [
   'js/dates.js',
   'js/ui.js',
   'js/sync.js',
+  'js/sync-crypto.js',
   'js/stats.js',
   'js/recurring.js',
   'js/review.js',

@@ -1,0 +1,21 @@
+import assert from 'node:assert/strict';
+import { webcrypto } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
+if (!globalThis.crypto) Object.defineProperty(globalThis, 'crypto', { value: webcrypto });
+const source = await readFile(new URL('../js/sync-crypto.js', import.meta.url), 'utf8');
+const { encryptSnapshot, decryptSnapshot } = await import(`data:text/javascript;base64,${Buffer.from(source).toString('base64')}`);
+
+const doc = { schema: 3, tasks: { a: { title: 'Private task', updatedAt: 123 } } };
+const passphrase = 'a sufficiently long test passphrase';
+const first = await encryptSnapshot(doc, passphrase);
+const second = await encryptSnapshot(doc, passphrase);
+assert.deepEqual(await decryptSnapshot(first, passphrase), doc);
+assert.notEqual(first.salt, second.salt);
+assert.notEqual(first.iv, second.iv);
+assert(!JSON.stringify(first).includes('Private task'));
+await assert.rejects(decryptSnapshot(first, 'wrong passphrase'), /Wrong passphrase/);
+const bytes = Buffer.from(first.ciphertext, 'base64');
+bytes[0] ^= 1;
+await assert.rejects(decryptSnapshot({ ...first, ciphertext: bytes.toString('base64') }, passphrase), /damaged/);
+await assert.rejects(decryptSnapshot({ ...first, version: 2 }, passphrase), /Unsupported/);
+console.log('Encrypted snapshot tests passed');

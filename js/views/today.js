@@ -48,6 +48,8 @@ export function TodayView() {
       </div>
     </header>
 
+    <p class="muted small"><a href="#/log?day=yesterday">Complete or correct yesterday’s check-in</a></p>
+
     <${Segmented} value=${info.type} onChange=${(v) => setDay(date, { type: v })}
       options=${typeOptions()} />
 

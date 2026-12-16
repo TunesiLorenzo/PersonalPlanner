@@ -55,13 +55,28 @@ function doPost(e) {
   }
   var key = PropertiesService.getScriptProperties().getProperty('SYNC_KEY');
   if (!key || body.key !== key) return json_({ ok: false, error: 'unauthorized' });
-  if (body.action) return json_(action_(body));
+  if (body.action && body.action !== 'encrypted-read' && body.action !== 'encrypted-write') {
+    if (readDoc_(getDataFile_()).format === 'planner-encrypted-v1') return json_({ ok: false, error: 'server reminders are unavailable with encrypted sync' });
+    return json_(action_(body));
+  }
 
   var lock = LockService.getScriptLock();
   if (!lock.tryLock(25000)) return json_({ ok: false, error: 'busy, try again' });
   try {
     var file = getDataFile_();
     var doc = readDoc_(file);
+    var encrypted = doc.format === 'planner-encrypted-v1';
+    if (body.action === 'encrypted-read' || body.action === 'encrypted-write') {
+      var revision = revision_(file);
+      if (body.action === 'encrypted-read') return json_({ ok: true, revision: revision, encrypted: encrypted, doc: doc });
+      if (body.expectedRevision !== revision) return json_({ ok: false, error: 'conflict' });
+      if (!validEnvelope_(body.envelope)) return json_({ ok: false, error: 'invalid encrypted snapshot' });
+      backupIfDue_(file);
+      doc = { format: 'planner-encrypted-v1', envelope: body.envelope };
+      file.setContent(JSON.stringify(doc));
+      return json_({ ok: true, revision: revision_(file) });
+    }
+    if (encrypted) return json_({ ok: false, error: 'encrypted sync requires an updated client' });
     var changes = body.changes;
     if (changes && typeof changes === 'object' && hasRecords_(changes)) {
       backupIfDue_(file);
@@ -72,6 +87,19 @@ function doPost(e) {
   } finally {
     lock.releaseLock();
   }
+}
+
+// Revisions cover the exact stored bytes, including plaintext during migration.
+function revision_(file) {
+  var text = file.getBlob().getDataAsString('UTF-8');
+  return Utilities.base64Encode(Utilities.computeDigest(Utilities.DigestAlgorithm.SHA_256, text, Utilities.Charset.UTF_8));
+}
+
+function validEnvelope_(e) {
+  var b64 = /^(?:[A-Za-z0-9+\/]{4})*(?:[A-Za-z0-9+\/]{2}==|[A-Za-z0-9+\/]{3}=)?$/;
+  return e && typeof e === 'object' && Object.keys(e).sort().join(',') === 'ciphertext,iv,salt,version' && e.version === 1 && typeof e.salt === 'string' && e.salt.length === 24 && b64.test(e.salt) &&
+    typeof e.iv === 'string' && e.iv.length === 16 && b64.test(e.iv) &&
+    typeof e.ciphertext === 'string' && e.ciphertext.length >= 24 && e.ciphertext.length <= 10000000 && b64.test(e.ciphertext);
 }
 
 // ---------- merge (same rules as js/store.js) ----------

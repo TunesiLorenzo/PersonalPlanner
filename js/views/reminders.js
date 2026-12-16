@@ -14,6 +14,13 @@ export const newTopic = () => {
 const appUrl = () => location.origin + location.pathname.replace(/index\.html$/, '');
 
 export function RemindersView() {
+  if (getConfig()?.encrypted) return html`
+    <header class="page-head"><div><div class="eyebrow">Phone notifications</div><h1>Reminders</h1></div></header>
+    <section class="card"><p>Server reminders are unavailable while encrypted sync is enabled. The server cannot read your planner to schedule them.</p></section>`;
+  return html`<${ReminderSettings} />`;
+}
+
+function ReminderSettings() {
   const s = getDoc().settings;
   const r = s.reminders || {};
   const set = (patch) => put('settings', null, {
